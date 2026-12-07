@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.M.Subject}}</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;padding:0;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}
+table{border-collapse:collapse}
+img{border:0;line-height:100%;outline:none;text-decoration:none}
+.d{display:none!important}
+@media (max-width:600px){
+  .w{padding:24px 20px 32px!important}
+  .h{font-size:23px!important;line-height:29px!important}
+  .fl{width:108px!important}
+  .btn{width:100%!important}.btn td,.btn a{display:block!important;text-align:center!important}
+  .leg,.soc{display:block!important;width:100%!important;text-align:left!important}
+  .soc{padding-top:16px!important}
+  .soc a{margin:0 16px 0 0!important}
+}
+@media (prefers-color-scheme:dark){
+  .t{color:#ededec!important}.t2{color:#c9c9c6!important}.m{color:#8c8c88!important}
+  .ln{border-color:#272727!important}
+  .box{background:#1b1b1b!important;border-color:#272727!important}
+  .bad{color:#f0705c!important}
+  .lk{color:#7a9cff!important}
+  .l{display:none!important}.d{display:inline-block!important}
+}
+</style>
+</head>
+<body>
+<div style="display:none;max-height:0;max-width:0;overflow:hidden;opacity:0;mso-hide:all">{{.M.Preheader}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td align="center" class="w" style="padding:36px 24px 48px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:Geist,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+
+<tr><td style="padding:0 0 32px">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td style="padding:0 9px 0 0;vertical-align:middle">
+      <img class="l" src="{{.C.AssetURL}}/logo.png" width="20" height="20" alt="" style="display:block">
+      <img class="d" src="{{.C.AssetURL}}/logo-dark.png" width="20" height="20" alt="" style="display:none">
+    </td>
+    <td class="t" style="font-size:15px;line-height:20px;font-weight:600;letter-spacing:-0.01em;color:#0b0b0b;vertical-align:middle">{{.C.Brand}}</td>
+  </tr></table>
+</td></tr>
+
+<tr><td class="t h" style="padding:0 0 14px;font-size:24px;line-height:30px;font-weight:600;letter-spacing:-0.02em;color:#0b0b0b">{{.M.Heading}}</td></tr>
+
+{{range .M.Body}}<tr><td class="t2" style="padding:0 0 14px;font-size:15px;line-height:24px;color:#3c3c3a">{{range .}}{{if .Bold}}<b class="t" style="font-weight:600;color:#0b0b0b">{{.Text}}</b>{{else}}{{.Text}}{{end}}{{end}}</td></tr>
+{{end}}
+{{if .M.Code}}<tr><td style="padding:8px 0 22px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td class="t box" align="center" style="padding:18px 20px;border:1px solid #e8e8e6;border-radius:10px;background:#fafafa;font-size:30px;line-height:36px;font-weight:600;letter-spacing:0.22em;color:#0b0b0b">{{.M.Code}}</td>
+  </tr></table>
+</td></tr>
+{{end}}
+{{if .M.Facts}}<tr><td style="padding:8px 0 22px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #e8e8e6" class="ln">
+  {{range .M.Facts}}<tr>
+    <td class="t ln fl" width="132" style="width:132px;padding:10px 12px 10px 0;border-bottom:1px solid #e8e8e6;font-size:14px;line-height:21px;font-weight:600;color:#0b0b0b;vertical-align:top">{{.Label}}</td>
+    <td class="{{if .Bad}}bad{{else}}t2{{end}} ln" style="padding:10px 0;border-bottom:1px solid #e8e8e6;font-size:14px;line-height:21px;color:{{if .Bad}}#c8321f{{else}}#3c3c3a{{end}};vertical-align:top;word-break:break-word">{{.Value}}</td>
+  </tr>{{end}}
+  </table>
+</td></tr>
+{{end}}
+{{if .M.CTA}}<tr><td style="padding:8px 0 6px">
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn"><tr>
+    <td bgcolor="#2d63f5" style="border-radius:9px;background:#2d63f5"><a href="{{.M.URL}}" style="display:inline-block;padding:11px 20px;font-size:15px;line-height:22px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:9px">{{.M.CTA}}</a></td>
+  </tr></table>
+</td></tr>
+{{if .M.ShowURL}}<tr><td class="m" style="padding:10px 0 0;font-size:13px;line-height:20px;color:#6f6f6b;word-break:break-all">Or paste this link into your browser: <a class="lk" href="{{.M.URL}}" style="color:#2d63f5;text-decoration:none">{{.M.URL}}</a></td></tr>
+{{end}}{{end}}
+{{if .M.Note}}<tr><td style="padding:24px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+  <td class="m ln" style="padding:18px 0 0;border-top:1px solid #e8e8e6;font-size:13px;line-height:20px;color:#6f6f6b">{{.M.Note}}</td>
+</tr></table></td></tr>
+{{end}}
+<tr><td class="m" style="padding:28px 0 0;font-size:12px;line-height:18px;color:#6f6f6b">{{.M.Reason}}</td></tr>
+
+<tr><td style="padding:20px 0 0">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+    <td class="m leg" style="font-size:12px;line-height:18px;color:#6f6f6b;vertical-align:bottom">
+      <span class="t2" style="font-weight:600;color:#3c3c3a">{{if .C.CompanyName}}{{.C.CompanyName}}{{else}}{{.C.Brand}}{{end}}</span>{{if .C.CompanyAddress}}<br>{{.C.CompanyAddress}}{{end}}<br>
+      <a class="m" href="{{.C.HelpURL}}" style="color:#6f6f6b;text-decoration:underline">Help</a> &middot;
+      <a class="m" href="{{.C.SecurityURL}}" style="color:#6f6f6b;text-decoration:underline">Security</a> &middot;
+      <a class="m" href="{{.C.PrivacyURL}}" style="color:#6f6f6b;text-decoration:underline">Privacy</a>
+    </td>
+    {{if .C.Socials}}<td class="soc" align="right" style="vertical-align:bottom;white-space:nowrap">
+      {{range .C.Socials}}<a href="{{.URL}}" style="display:inline-block;margin:0 0 0 16px;text-decoration:none"><img class="l" src="{{.Icon}}" width="16" height="16" alt="{{.Name}}" style="display:inline-block"><img class="d" src="{{.IconDark}}" width="16" height="16" alt="{{.Name}}" style="display:none"></a>{{end}}
+    </td>{{end}}
+  </tr></table>
+</td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{{.M.Heading}}
+
+{{range .M.Body}}{{plain .}}
+
+{{end}}{{if .M.Code}}Code: {{.M.Code}}
+
+{{end}}{{range .M.Facts}}{{.Label}}: {{.Value}}
+{{end}}{{if .M.CTA}}
+{{.M.CTA}}: {{.M.URL}}
+{{end}}{{if .M.Note}}
+{{.M.Note}}
+{{end}}
+--
+{{.M.Reason}}
+{{if .C.CompanyName}}{{.C.CompanyName}}{{else}}{{.C.Brand}}{{end}}{{if .C.CompanyAddress}}, {{.C.CompanyAddress}}{{end}}
+Help: {{.C.HelpURL}}
+Security: {{.C.SecurityURL}}
+Privacy: {{.C.PrivacyURL}}

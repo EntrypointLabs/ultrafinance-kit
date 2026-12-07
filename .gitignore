@@ -1,0 +1,4 @@
+# Local secrets and test output.
+.env
+*.test
+*.out

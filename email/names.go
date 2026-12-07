@@ -1,0 +1,31 @@
+// Names every email in the catalogue so a service picks one by constant instead of typing its name.
+// Each constant is the key of a Spec in Specs; a tailored email carries its suffix after a slash.
+
+package email
+
+// These are the names of the emails a service can send with Mailer.Send.
+const (
+	VerifyEmail                   = "verify_email"
+	AccountRecovery               = "account_recovery"
+	Invitation                    = "invitation"
+	BusinessVerified              = "business_verified"
+	BusinessDocumentsNeeded       = "business_documents_needed"
+	BusinessRejected              = "business_rejected"
+	CapabilityApproved            = "capability_approved"
+	CapabilityApprovedCopyTrading = "capability_approved/copy_trading"
+	CapabilityRejected            = "capability_rejected"
+	AppSuspended                  = "app_suspended"
+	NewSignIn                     = "new_sign_in"
+	SignInMethodAdded             = "sign_in_method_added"
+	SignInMethodRemoved           = "sign_in_method_removed"
+	APIKeyCreated                 = "api_key_created"
+	APIKeyRevoked                 = "api_key_revoked"
+	SigningPaused                 = "signing_paused"
+	SigningResumed                = "signing_resumed"
+	ReconciliationMismatch        = "reconciliation_mismatch"
+	StaffAccess                   = "staff_access"
+	PayoutDestinationAdded        = "payout_destination_added"
+	WebhookEndpointDisabled       = "webhook_endpoint_disabled"
+	AppAccessChanged              = "app_access_changed"
+	AppTradingFeeChanged          = "app_trading_fee_changed"
+)

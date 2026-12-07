@@ -1,0 +1,90 @@
+# CI for the kit: gofmt, build, vet, tests against Postgres 18 and govulncheck.
+# The kit depends on no sibling repo, so it is checked out at the workspace root with the default token and needs
+# no secrets. The Postgres-backed tests (counter, idempotency, lock, postgres) read POSTGRES_TEST_DSN and build
+# their own tables, so no role setup is needed.
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Format, build, vet, test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - &checkout
+        name: Check out kit
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - &setup-go
+        name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files are not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        env:
+          POSTGRES_TEST_DSN: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: go test -count=1 -p 1 ./...
+
+  # Docker build: the kit is a library with no Dockerfile. If one is added, build it here with:
+  # docker:
+  #   name: Docker build
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 30
+  #   steps:
+  #     - *checkout
+  #     - name: Build image
+  #       run: docker build -t ultrafinance-kit:ci .
+
+  govulncheck:
+    name: govulncheck (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - *checkout
+      - *setup-go
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

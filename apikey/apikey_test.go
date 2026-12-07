@@ -1,0 +1,120 @@
+// Checks the rules that need no database: secret and expiry checks, publishable keys by origin or bundle id,
+// app and key address and website lists, refusal answers, which app statuses accept live and test keys, and reading a request.
+
+package apikey
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+// TestCheck checks a secret key's secret, expiry and addresses, and a publishable key's origin and bundle id.
+func TestCheck(t *testing.T) {
+	now := time.Now()
+	past := now.Add(-time.Minute)
+	key := Row{Kind: KindSecret, SecretHash: HashSecret("s3cret")}
+	require.NoError(t, Check(key, Request{IP: "192.0.2.1"}, "s3cret", now))
+	require.ErrorIs(t, Check(key, Request{}, "wrong", now), ErrDenied)
+	require.ErrorIs(t, Check(key, Request{}, "", now), ErrDenied)
+	expired := key
+	expired.ExpiresAt = &past
+	require.ErrorIs(t, Check(expired, Request{}, "s3cret", now), ErrDenied)
+	fenced := key
+	fenced.AllowedIPs = []string{"10.0.0.0/8"}
+	require.ErrorIs(t, Check(fenced, Request{IP: "192.0.2.1"}, "s3cret", now), ErrIPNotAllowed)
+	require.NoError(t, Check(fenced, Request{IP: "10.1.2.3"}, "s3cret", now))
+
+	pub := Row{Kind: KindPublishable, AllowedOrigins: []string{"https://shop.example"}, AllowedBundleIDs: []string{"com.shop"}}
+	require.NoError(t, Check(pub, Request{Origin: "https://shop.example"}, "", now))
+	require.NoError(t, Check(pub, Request{BundleID: "com.shop"}, "", now))
+	require.ErrorIs(t, Check(pub, Request{BundleID: "com.other"}, "", now), ErrDenied)
+	require.ErrorIs(t, Check(pub, Request{Origin: "https://evil.example"}, "", now), ErrOriginNotAllowed)
+	require.ErrorIs(t, Check(pub, Request{Origin: "https://shop.example"}, "secret", now), ErrDenied)
+}
+
+// TestAppAccessLists checks that the app's lists and the key's lists must both pass, so a key only narrows its app.
+func TestAppAccessLists(t *testing.T) {
+	now := time.Now()
+	key := Row{Kind: KindSecret, SecretHash: HashSecret("s3cret"), AppAllowedIPs: []string{"10.0.0.0/8"}}
+	require.NoError(t, Check(key, Request{IP: "10.9.9.9"}, "s3cret", now))
+	require.ErrorIs(t, Check(key, Request{IP: "192.0.2.1"}, "s3cret", now), ErrIPNotAllowed)
+	require.ErrorIs(t, Check(key, Request{IP: "not-an-ip"}, "s3cret", now), ErrIPNotAllowed)
+	narrowed := key
+	narrowed.AllowedIPs = []string{"10.1.0.0/16"}
+	require.NoError(t, Check(narrowed, Request{IP: "10.1.2.3"}, "s3cret", now))
+	require.ErrorIs(t, Check(narrowed, Request{IP: "10.2.0.1"}, "s3cret", now), ErrIPNotAllowed)
+	wider := key
+	wider.AllowedIPs = []string{"192.0.2.0/24"}
+	require.ErrorIs(t, Check(wider, Request{IP: "192.0.2.1"}, "s3cret", now), ErrIPNotAllowed)
+	agent := Row{Kind: KindAgent, SecretHash: HashSecret("s3cret"), AppAllowedIPs: []string{"10.0.0.0/8"}}
+	require.ErrorIs(t, Check(agent, Request{IP: "192.0.2.1"}, "s3cret", now), ErrIPNotAllowed)
+	wrongSecret := key
+	require.ErrorIs(t, Check(wrongSecret, Request{IP: "192.0.2.1"}, "nope", now), ErrDenied)
+
+	pub := Row{
+		Kind: KindPublishable, AllowedOrigins: []string{"https://shop.example", "https://old.example"},
+		AllowedBundleIDs: []string{"com.shop"}, AppAllowedOrigins: []string{"https://shop.example"},
+	}
+	require.NoError(t, Check(pub, Request{Origin: "https://shop.example"}, "", now))
+	require.ErrorIs(t, Check(pub, Request{Origin: "https://old.example"}, "", now), ErrOriginNotAllowed)
+	require.NoError(t, Check(pub, Request{BundleID: "com.shop"}, "", now))
+}
+
+// TestRefusal checks the answer and reason given for each refusal.
+func TestRefusal(t *testing.T) {
+	require.Equal(t, http.StatusUnauthorized, Refusal(ErrDenied).Status)
+	require.Equal(t, CodeIPNotAllowed, Refusal(ErrIPNotAllowed).Code)
+	require.Equal(t, http.StatusForbidden, Refusal(ErrIPNotAllowed).Status)
+	require.Equal(t, CodeOriginNotAllowed, Refusal(fmt.Errorf("wrapped: %w", ErrOriginNotAllowed)).Code)
+	require.Nil(t, Refusal(errors.New("database down")))
+	reason, ok := AccessReason(ErrIPNotAllowed)
+	require.True(t, ok)
+	require.Equal(t, CodeIPNotAllowed, reason)
+	_, ok = AccessReason(ErrDenied)
+	require.False(t, ok)
+}
+
+// TestNetworkWithin checks that a key network must sit inside one of the app's networks.
+func TestNetworkWithin(t *testing.T) {
+	app := []string{"10.0.0.0/8", "2001:db8::/32"}
+	require.True(t, NetworkWithin("10.1.0.0/16", app))
+	require.True(t, NetworkWithin("10.0.0.0/8", app))
+	require.True(t, NetworkWithin("2001:db8:1::/48", app))
+	require.False(t, NetworkWithin("0.0.0.0/0", app))
+	require.False(t, NetworkWithin("192.0.2.0/24", app))
+	require.False(t, NetworkWithin("garbage", app))
+	require.True(t, NetworkWithin("192.0.2.0/24", nil))
+}
+
+// TestAppServes checks that live keys need a live app and test keys also work on a draft app.
+func TestAppServes(t *testing.T) {
+	require.True(t, AppServes("live", "uf_sk_live_abcdefghijklmnop"))
+	require.True(t, AppServes("draft", "uf_sk_test_abcdefghijklmnop"))
+	require.False(t, AppServes("draft", "uf_sk_live_abcdefghijklmnop"))
+	require.False(t, AppServes("suspended", "uf_sk_test_abcdefghijklmnop"))
+}
+
+// TestFromHTTP checks the token, origin, bundle id and address are read from a request.
+func TestFromHTTP(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	_, ok := FromHTTP(r, "1.2.3.4")
+	require.False(t, ok)
+	r.Header.Set("Authorization", "Bearer uf_sk_test_x.y")
+	r.Header.Set("Origin", "https://a.example")
+	r.Header.Set(BundleIDHeader, "com.a")
+	req, ok := FromHTTP(r, "1.2.3.4")
+	require.True(t, ok)
+	require.Equal(t, Request{Token: "uf_sk_test_x.y", Origin: "https://a.example", BundleID: "com.a", IP: "1.2.3.4"}, req)
+}
+
+// TestHasScope checks scope lookup on a key.
+func TestHasScope(t *testing.T) {
+	require.True(t, HasScope(Row{Scopes: []string{ScopeTreasuryRead}}, ScopeTreasuryRead))
+	require.False(t, HasScope(Row{}, ScopeTreasuryRead))
+}
