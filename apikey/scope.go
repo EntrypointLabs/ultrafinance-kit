@@ -1,4 +1,4 @@
-// The names of the permissions an API key can be given, the full list of them, and the read-only subset that a
+// The names of the permissions an API key can be given, the full list of them, and the market data subset that a
 // publishable key may hold. Shared by the service that issues keys and every service that checks them. The apps,
 // webhooks, agents, logs and audit scopes cover the console settings a business may also run with a server key.
 
@@ -43,5 +43,5 @@ var Scopes = []string{
 	ScopeLogsRead, ScopeAuditRead,
 }
 
-// ReadScopes lists the permissions a publishable key may hold, since it is not a secret.
-var ReadScopes = []string{ScopeCustomersRead, ScopeCopyRead, ScopeMarketsRead}
+// ReadScopes lists the permissions a publishable key may hold, since it is not a secret: market data only.
+var ReadScopes = []string{ScopeMarketsRead}

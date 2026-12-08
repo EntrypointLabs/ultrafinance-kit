@@ -101,6 +101,20 @@ func TestAppServes(t *testing.T) {
 	require.False(t, AppServes("suspended", "uf_sk_test_abcdefghijklmnop"))
 }
 
+// TestModeAndRequireLive checks a key id's mode is read from its third part and only a live key may write.
+func TestModeAndRequireLive(t *testing.T) {
+	require.Equal(t, "live", Mode("uf_sk_live_abcdefghijklmnop"))
+	require.Equal(t, "test", Mode("uf_ak_test_abcdefghijklmnop"))
+	require.Empty(t, Mode("uf_sk_live"))
+	require.Nil(t, RequireLive("uf_sk_live_abcdefghijklmnop"))
+	for _, keyID := range []string{"uf_sk_test_abcdefghijklmnop", "uf_sk_live", "", "uf_sk_other_abc"} {
+		he := RequireLive(keyID)
+		require.NotNil(t, he, keyID)
+		require.Equal(t, http.StatusForbidden, he.Status)
+		require.Equal(t, CodeTestKeyReadOnly, he.Code)
+	}
+}
+
 // TestFromHTTP checks the token, origin, bundle id and address are read from a request.
 func TestFromHTTP(t *testing.T) {
 	r := httptest.NewRequest("GET", "/", nil)
@@ -114,7 +128,7 @@ func TestFromHTTP(t *testing.T) {
 	require.Equal(t, Request{Token: "uf_sk_test_x.y", Origin: "https://a.example", BundleID: "com.a", IP: "1.2.3.4"}, req)
 }
 
-// TestScopeLists checks every scope is listed once and publishable keys may hold only read scopes that are in the full list.
+// TestScopeLists checks every scope is listed once and publishable keys may hold markets:read alone.
 func TestScopeLists(t *testing.T) {
 	seen := map[string]bool{}
 	for _, scope := range Scopes {
@@ -129,10 +143,15 @@ func TestScopeLists(t *testing.T) {
 		require.True(t, seen[scope], scope)
 		require.True(t, strings.HasSuffix(scope, ":read"), scope)
 	}
+	require.Equal(t, []string{ScopeMarketsRead}, ReadScopes)
 }
 
-// TestHasScope checks scope lookup on a key.
+// TestHasScope checks scope lookup on a key, and that a publishable key holds markets:read alone even when an older key lists more.
 func TestHasScope(t *testing.T) {
 	require.True(t, HasScope(Row{Scopes: []string{ScopeTreasuryRead}}, ScopeTreasuryRead))
 	require.False(t, HasScope(Row{}, ScopeTreasuryRead))
+	old := Row{Kind: KindPublishable, Scopes: []string{ScopeCustomersRead, ScopeCopyRead, ScopeMarketsRead}}
+	require.True(t, HasScope(old, ScopeMarketsRead))
+	require.False(t, HasScope(old, ScopeCustomersRead))
+	require.False(t, HasScope(old, ScopeCopyRead))
 }

@@ -42,10 +42,11 @@ const (
 	maxKeyIDLength  = 64
 )
 
-// These are the error codes sent when a key is refused because of where the request came from, and the target type audit events name a key by.
+// These are the error codes sent when a key is refused because of where the request came from or because a test key tried to write, and the target type audit events name a key by.
 const (
 	CodeIPNotAllowed     = "ip_not_allowed"
 	CodeOriginNotAllowed = "origin_not_allowed"
+	CodeTestKeyReadOnly  = "test_key_read_only"
 	AuditTarget          = "api_key"
 )
 
@@ -310,7 +311,27 @@ func AppServes(status, keyID string) bool {
 	return status == appStatusDraft && !strings.Contains(keyID, "_"+modeLive+"_")
 }
 
-// HasScope reports whether a key was given the named permission.
+// Mode reads live or test out of a key id such as uf_sk_live_abc, or returns an empty string for anything else.
+func Mode(keyID string) string {
+	parts := strings.Split(keyID, "_")
+	if len(parts) < 4 {
+		return ""
+	}
+	return parts[2]
+}
+
+// RequireLive returns a 403 test_key_read_only error unless the key id names a live key; anything not clearly live counts as a test key.
+func RequireLive(keyID string) *httperror.Error {
+	if Mode(keyID) == modeLive {
+		return nil
+	}
+	return httperror.New(http.StatusForbidden, CodeTestKeyReadOnly, "test keys may read but not change anything")
+}
+
+// HasScope reports whether a key was given the named permission; a publishable key never holds one outside ReadScopes, even if an older key still lists it.
 func HasScope(key Row, scope string) bool {
+	if key.Kind == KindPublishable && !slices.Contains(ReadScopes, scope) {
+		return false
+	}
 	return slices.Contains(key.Scopes, scope)
 }
