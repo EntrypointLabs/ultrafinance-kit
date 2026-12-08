@@ -1,3 +1,4 @@
+// Package task queues background jobs on Redis through asynq and runs the handlers that process them.
 package task
 
 import (

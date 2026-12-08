@@ -1,7 +1,6 @@
-// Adds a message to an app's outbox table in the caller's transaction. The payload is stored as JSON, and the
-// insert does nothing when a row with the same app, topic and dedupe key already exists, so a retried change
+// Package outbox adds a message to an app's outbox table in the caller's transaction. The payload is stored as JSON,
+// and the insert does nothing when a row with the same app, topic and dedupe key already exists, so a retried change
 // never queues a second message.
-
 package outbox
 
 import (

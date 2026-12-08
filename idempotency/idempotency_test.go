@@ -1,9 +1,6 @@
-// Checks the parts of the stores that need no database: a missing caller is refused before any query, and the
-// stored fingerprint is keyed, stable for the same input and different for a different key; a namespace
-// prefixes every stored key and a key too long with it is refused. With POSTGRES_TEST_DSN set it also proves on
-// throwaway tables that a request whose claim was taken over can neither save nor free the newer claim, that two
-// replicas racing for one key get one result, that a caller's key cap holds and that a claim with no lock holds for
-// the whole window.
+// Checks without a database that a missing caller is refused, the stored fingerprint is keyed and stable, and a
+// namespace prefixes keys. With POSTGRES_TEST_DSN set it proves on throwaway tables that a taken-over claim cannot touch
+// the newer one, racing replicas get one result, a caller's key cap holds and a claim without a lock lasts the window.
 
 package idempotency
 

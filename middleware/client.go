@@ -1,8 +1,7 @@
-// Saves where each request came from on its context once, so the audit trail and anything else can read it without
-// handlers passing it along: the client address as Gin resolves it (proxy headers are trusted only from
-// TRUSTED_PROXIES), the User-Agent cut to a safe length, and the device id the client sends in X-UF-Device-Id,
-// kept only when it is a short plain token.
-
+// Package middleware holds the gin middleware every service shares, including saving where each request came from on
+// its context once, so the audit trail can read it without handlers passing it along: the client address as Gin
+// resolves it (proxy headers trusted only from TRUSTED_PROXIES), the User-Agent cut to a safe length, and the device
+// id the client sends in X-UF-Device-Id, kept only when it is a short plain token.
 package middleware
 
 import (

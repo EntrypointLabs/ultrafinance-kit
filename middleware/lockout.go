@@ -1,11 +1,7 @@
-// Blocks callers that keep failing to sign in. Every answer of 401 counts as one failure against each subject of the
-// request (its address, and the API key id or account it named), inside a window kept in a shared store so every
-// replica sees the same count; once a subject reaches its limit, its requests are refused with 429 until the window
-// ends. A failure is reserved against every subject before the handler runs and refunded unless the answer is 401, so
-// a burst of parallel attempts can never let more than the limit through. The refusal never says whether an account or
-// key exists. Store keys are hashes, never the subject itself. When the store cannot be reached the request is refused
-// with 503 rather than let through unchecked. Failures are reserved and refunded on the request's own context with its
-// cancellation removed, so neither a later timeout nor a client hanging up drops or leaks one.
+// Blocks callers that keep failing to sign in. Each 401 counts against every subject of the request (address, and
+// the API key id or account named) in a shared store; a subject over its limit gets 429 until its window ends. A failure
+// is reserved before the handler and refunded unless the answer is 401, on an uncancellable context, so parallel tries
+// never pass the limit. Store keys are hashes, refusals never reveal whether an account exists, and a dead store is 503.
 
 package middleware
 

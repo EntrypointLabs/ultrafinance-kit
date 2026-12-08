@@ -2,6 +2,7 @@
 // limit_counter table that: Redis is used while it is up and Postgres stays empty; with Redis down the limit and the
 // lockout are enforced from Postgres across two replicas, health reads degraded and the outage is logged once; and
 // with both down every request is refused rather than let through; a caller that hung up never marks Redis down.
+
 package counter
 
 import (

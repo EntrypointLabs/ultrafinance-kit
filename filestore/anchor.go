@@ -1,10 +1,7 @@
-// Write-once S3 storage for small fingerprints such as ledger checkpoint digests. Each object is written once with
-// If-None-Match, locked in compliance mode until its retain-until date, encrypted with a named KMS key and sent
-// with MD5 and SHA-256 checksums. The anchor for a key is always its oldest version, found by listing versions,
-// so a delete marker followed by a fresh write can never replace it. Writing the same key and digest again
-// returns the first reference; a different digest under an existing key is an error. Verify checks the bucket
-// keeps versions and has object lock on.
-
+// Package filestore stores files in S3-compatible storage, including write-once anchors for small fingerprints such as
+// ledger checkpoint digests: If-None-Match, compliance-mode lock, a named KMS key and MD5 plus SHA-256 checksums. A
+// key's anchor is always its oldest version, so a delete marker and a new write can never replace it. The same digest
+// again returns the first reference; a different one is an error. Verify checks versions and lock.
 package filestore
 
 import (

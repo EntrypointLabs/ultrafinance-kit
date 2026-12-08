@@ -1,6 +1,5 @@
-// The Shield: lockout of callers that keep failing to sign in, strict limits for sensitive routes, and the logs and
-// throttled security events that every refusal leaves behind. Zero limits switch a protection off, which tests use.
-
+// Package abuse is the Shield: lockout of callers that keep failing to sign in, strict limits for sensitive routes,
+// and the logs and throttled security events every refusal leaves behind. Zero limits switch a protection off.
 package abuse
 
 import (

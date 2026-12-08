@@ -1,3 +1,5 @@
+// Package httperror is the one error shape every UltraFinance HTTP API answers with: a status, a stable code and a
+// message, written as JSON by Handle and Write.
 package httperror
 
 import "net/http"

@@ -1,8 +1,7 @@
-// The shared TLS client setting: TLS 1.2 at least (Go agrees TLS 1.3 whenever the peer offers it, and only TLS 1.3
-// carries the hybrid groups), and an explicit group list with the hybrid ML-KEM groups first and the classical
-// groups after them. Transport clones the standard HTTP transport once with that setting and shares it, so every
-// client keeps one connection pool. Client returns an HTTP client with a timeout on top of it.
-
+// Package pqtls is the shared TLS client setting: TLS 1.2 at least (Go agrees TLS 1.3 whenever the peer offers it,
+// and only TLS 1.3 carries the hybrid groups), and an explicit group list with the hybrid ML-KEM groups first and the
+// classical groups after them. Transport clones the standard HTTP transport once with that setting and shares it, so
+// every client keeps one connection pool. Client returns an HTTP client with a timeout on top of it.
 package pqtls
 
 import (

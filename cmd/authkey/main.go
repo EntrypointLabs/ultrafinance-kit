@@ -1,8 +1,6 @@
-// Prints a fresh ML-DSA-65 service signing key for AUTH_SIGNING_KEY, as a base64 seed and as a PKCS #8 PEM block,
-// with a dated key id for AUTH_SIGNING_KEY_ID. Run it with
+// Package main is the authkey command. It prints a fresh ML-DSA-65 service signing key for AUTH_SIGNING_KEY, as a
+// base64 seed and as a PKCS #8 PEM block, with a dated key id for AUTH_SIGNING_KEY_ID. Run it with
 // go run github.com/EntrypointLabs/ultrafinance-kit/cmd/authkey [service] and store the output in the secret store.
-
-// Command authkey generates the ML-DSA-65 key a service signs its service tokens with.
 package main
 
 import (

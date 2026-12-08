@@ -1,8 +1,6 @@
-// Postgres advisory locks held on one dedicated connection for as long as a function runs. They need no table,
-// cost nothing when idle and are freed by Postgres itself if the process dies, so every replica of a service
-// can use them to run a job, a scan or an outside call one at a time. A waiter polls and hands its connection
-// back between tries, so waiters never starve the holder of the pool. A connection whose unlock fails is thrown
-// away rather than handed back to the pool still holding the lock.
+// Postgres advisory locks held on one dedicated connection while a function runs. They need no table and die with the
+// process, so replicas can take turns on a job. A waiter polls and hands its connection back between tries so it never
+// starves the holder of the pool, and a connection whose unlock fails is thrown away rather than returned still locked.
 
 package lock
 

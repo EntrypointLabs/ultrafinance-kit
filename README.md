@@ -1,6 +1,6 @@
 # ultrafinance-kit
 
-Shared Go code for the UltraFinance services (vendoring, wallet, routing). Each package has its own doc comment; `go doc ./<package>` shows it.
+Shared Go code for the UltraFinance services (vendoring, wallet, routing). Design notes for each package are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 | Package | What it is for |
 | --- | --- |

@@ -1,8 +1,7 @@
-// Downloads and caches each trusted issuer's public keys. Every key is read one by one: an AKP key becomes an
-// ML-DSA-65 key, any other kind is read by the JOSE library for the outside staff sign-in provider, and keys for
-// encryption, RSA keys under 2048 bits, duplicate ids or unreadable entries are left out. A key set older than the refresh interval is
-// fetched again by one caller while the others keep the old set, and an unknown key id fetches again at most once
-// per cooldown, so a dead key server never takes the service down with it.
+// Downloads and caches each trusted issuer's public keys. AKP keys become ML-DSA-65 keys, other kinds go through the JOSE
+// library, and encryption keys, RSA under 2048 bits, duplicate ids and unreadable entries are dropped. A stale set is
+// refetched by one caller while others keep the old one, and an unknown key id refetches at most once per cooldown, so a
+// dead key server never takes the service down.
 
 package auth
 

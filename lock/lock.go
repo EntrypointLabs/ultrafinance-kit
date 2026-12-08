@@ -1,3 +1,5 @@
+// Package lock lets replicas of a service take turns on a job, through Postgres advisory locks or a leased lock on
+// Postgres or Redis that WithLock and TryWithLock hold while a function runs.
 package lock
 
 import (

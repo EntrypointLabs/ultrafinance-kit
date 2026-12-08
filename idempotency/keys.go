@@ -1,8 +1,6 @@
-// Keeps retry keys that belong to no app in the shared idempotency_key table: console, admin and internal writes,
-// counted sign-in tries and other services' callers. The steps are the shared ones in core.go. Each row names its
-// caller, and with a cap a caller already holding that many live keys is refused a new one, by a plain count of its
-// rows that are finished or still locked; its replays still pass. Two requests racing for a caller's last slot may
-// both get one, so the cap can be passed by the number of requests running at once.
+// Keeps retry keys that belong to no app (console, admin, internal, sign-in tries, other services) in the shared
+// idempotency_key table, using the steps in core.go. With a cap, a caller already holding that many live keys is refused
+// a new one while its replays still pass; requests racing for the last slot may both get it.
 
 package idempotency
 

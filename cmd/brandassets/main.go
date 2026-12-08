@@ -1,8 +1,7 @@
-// Writes every logo file the sites and the email layout need into one folder, drawn from the brand package:
-// SVG marks, lockups and favicon, PNG app icons, and email/logo.png and email/logo-dark.png at twice display size.
-// Run it with go run github.com/EntrypointLabs/ultrafinance-kit/cmd/brandassets <folder>.
-
-// Command brandassets writes the UltraFinance logo files into a folder.
+// Package main is the brandassets command. It writes every logo file the sites and the email layout need into one
+// folder, drawn from the brand package: SVG marks, lockups and favicon, PNG app icons, and email/logo.png and
+// email/logo-dark.png at twice display size. Run it with
+// go run github.com/EntrypointLabs/ultrafinance-kit/cmd/brandassets <folder>.
 package main
 
 import (

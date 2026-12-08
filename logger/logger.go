@@ -1,3 +1,4 @@
+// Package logger builds the zap logger every UltraFinance service logs with, tagged with the service name and version.
 package logger
 
 import (

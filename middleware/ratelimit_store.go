@@ -1,8 +1,6 @@
-// Shared rate limits: a store decides whether one more request from a caller fits its allowance. The Redis store
-// keeps each caller's allowance in Redis with a single script (the generic cell rate algorithm, timed by Redis's own
-// clock), so every replica draws from the same allowance and three replicas admit what one would. The memory store
-// keeps allowances in this process only, for tests and local development; the counter package puts Postgres behind
-// Redis for production.
+// Shared rate limit stores. The Redis store keeps each caller's allowance in one script (generic cell rate algorithm on
+// Redis's own clock), so every replica draws from the same allowance. The memory store counts in this process only, for
+// tests and local development; production uses the counter package, which puts Postgres behind Redis.
 
 package middleware
 

@@ -1,8 +1,7 @@
-// Looks an API key up with its app's access lists and decides whether a request may use it: the secret must match
-// its stored SHA-256 hash, the key must not be expired, and the caller's address or website must be on both the
-// app's list and the key's own list where either is set. An agent key's agent must be active and the app must accept
-// the key. Last use is recorded at most once per interval, and a failure to record it never refuses the request.
-
+// Package apikey checks API keys: the secret must match its stored SHA-256 hash, the key must not be expired, and the
+// caller's address or website must be on both the app's list and the key's own list where either is set. An agent
+// key's agent must be active and the app must accept the key. Last use is recorded at most once per interval, and a
+// failure to record it never refuses the request.
 package apikey
 
 import (

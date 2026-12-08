@@ -1,3 +1,4 @@
+// Package redis wraps the Redis client every UltraFinance service shares, on a single node or a cluster.
 package redis
 
 import (

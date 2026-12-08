@@ -1,3 +1,4 @@
+// Package postgres opens the bun connection pool every UltraFinance service uses and runs its migrations.
 package postgres
 
 import (

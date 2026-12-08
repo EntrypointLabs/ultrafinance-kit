@@ -1,9 +1,6 @@
-// A loop for background workers that every replica of a service runs. It calls one round, waits, and repeats until
-// its context ends. Failed rounds back off exponentially with random jitter so replicas do not hammer a provider
-// that is down, a long run of failures raises one alert, and a panic in a round is logged and counted as a failure.
-// Once the context ends no new round starts; a round already running keeps its context for Grace more. Backoff is the
-// shared doubling wait and Jitter the shared random spread, both also used by services to schedule a failed row's next attempt.
-
+// Package worker is a loop for background workers every replica runs: one round, a wait, repeat until the context
+// ends. Failed rounds back off exponentially with jitter, a long run of failures raises one alert, and a panic counts
+// as a failure. A running round keeps its context for Grace after shutdown. Backoff and Jitter also space row retries.
 package worker
 
 import (

@@ -1,3 +1,4 @@
+// Package apidocs serves a service's OpenAPI spec and a browsable reference page with its assets embedded in the binary.
 package apidocs
 
 import (

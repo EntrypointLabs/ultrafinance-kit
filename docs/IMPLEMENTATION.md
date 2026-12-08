@@ -1,0 +1,70 @@
+# Implementation notes
+
+Design notes for the kit's packages that the file headers do not carry. Token signing (`auth`) and TLS (`pqtls`) are covered in the README's "Cryptography and quantum readiness" section.
+
+## abuse
+
+A `Shield` is built once per service over shared stores (`counter.Store` in production), so every replica counts together, even while Redis is down. Lockout counts each 401 against the caller's address and, when the token names one, the API key id, and refuses a subject over its limit with 429 and `Retry-After` whether or not the key or account exists. Raw addresses go only into the erasable detail of the security events it writes.
+
+## apikey
+
+A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the key id alone. Secrets are stored only as their SHA-256 hash and compared in constant time. The app's and the key's trusted networks and websites must both allow the caller wherever either is set, so a key can only narrow its app. Refusals are `ErrIPNotAllowed` / `ErrOriginNotAllowed`, which `Refusal` maps to 403 `ip_not_allowed` / `origin_not_allowed`. The permission names live here so the issuing service and every checking service agree on the list.
+
+## audit
+
+- `Record` must run inside the same transaction as the change it describes, so the change and its entry commit together or not at all.
+- Locking the trail's head row means two writers to one trail take turns while other trails are not held up.
+- Changing or removing an old entry breaks every hash after it. `Hash` and `DetailDigest` are exported so an independent checker can recompute the chain from stored rows.
+- The before/after values and the caller's client may have to be erased one day, so they sit in a separate detail row and the chain covers only their fingerprint: erasing the detail does not break the chain.
+- `DetailDigest` rewrites JSON with sorted keys and no spacing and uses the address in its standard form, so it gives the same result from the values being written and from the row the database returns.
+- Request id comes from the context; empty text fields are stored as null; events are never updated or deleted.
+- It lives in the kit because every service writes the same trails in the shared database and must lock, number and hash identically.
+
+## brand
+
+The mark (identity v2, December 2026) is two stacked rounded bars on a 32-unit square, the top bar solid and the bottom bar at 38% strength, with a dot (radius 3.4) at 16,16 and a clear ring (to radius 5.2) cut out of both bars around it. The ring is cut from the shapes rather than painted, so it shows whatever is behind the mark on light and dark grounds alike. It is one colour: Text `#F5F5F4` on the dark ground, Ground `#0D0D0D` on paper, white on Blue. Never draw it under 16 px. Mail apps do not render SVG, which is why `MarkPNG` exists.
+
+## counter
+
+- Postgres is the fallback for the check, not a copy kept in step with Redis. Limits and lockouts are short-window counters, so a switch between stores costs a caller at most one fresh window; mirroring every request to Postgres would cost a database write per request and buy nothing the window does not already bound.
+- Only when Postgres fails too does a call error, and the middleware then answers 503: a limit is never skipped.
+- A rate limit of `rps` with bursts of `burst` becomes a fixed Postgres window of `burst/rps` seconds (at least one) admitting `burst` hits, so the long-run rate matches. Expired rows are deleted at most once a minute while Postgres is in use, and by `Sweep`.
+- The `limit_counter` table is created by the vendoring service's migrations, like the other shared tables.
+
+## email
+
+- Every `Message` must carry an idempotency key. Resend remembers a key for 24 hours and answers a repeat with the first result; the retry key covers attachments too, so the same key with different files is refused.
+- Failures come back as package errors (`ErrRateLimited`, `ErrUnavailable`, `ErrUnauthorized`, `ErrRefused`, `ErrIdempotencyKeyReused`, `ErrInvalidMessage`) so callers can decide whether to retry; the API key never appears in them. Without `RESEND_API_KEY` the Mailer builds but refuses every send with `ErrNotConfigured`, so a service still starts.
+- Tailoring: a name may carry a `/suffix`. Render tries the exact name, then the part before the slash, so `capability_approved/copy_trading` has its own wording while other capabilities share `capability_approved`. A service can override or add Specs through `Config.Specs` without touching the shared catalogue.
+- Wording rules: `**bold**` in Body paragraphs; a variable not passed renders empty and a detail row with an empty value is dropped; `Required` variables must be non-empty; a Fact marked `Bad` is red and only for failures; a Spec marked `Security` is sent from `Config.SecurityFrom`.
+- Safety: data values are cut to one line, filled in once and never read as template syntax or bold marks, and the layout escapes them. Button links must be full http(s) URLs. Bad names, missing required variables or bad links are refused before sending.
+- Attachments: at most 10 files and 25 MB in total, plain file names, no empty files.
+- Assets under `Config.AssetURL` are PNG at twice display size: `logo.png` and `logo-dark.png` (40 x 40, drawn by `cmd/brandassets`), and `social-<name>.png` / `social-<name>-dark.png` (32 x 32). A social account appears in the footer only when its link is set.
+- Layout: tables and inline styles because that is what mail apps support; the page sets no background, and its style block adds a phone layout under 600 px and dark colours where allowed.
+- Testing: build the Mailer over `NewMemorySender` and read `MemorySender.Messages`; `FailWith` makes later sends fail. `go test ./email -email-preview-dir=<folder>` writes every email as HTML for viewing.
+
+## httperror
+
+Handlers return an `*Error` with a status, a stable code and a message; any other error becomes a 500 without leaking its text. Every 429 carries `Retry-After`: the wait the refusing code set, or 60 seconds.
+
+## idempotency
+
+Postgres is the only store for retry keys. A Redis hint in front was left out on purpose: a claim is one indexed delete and one insert, while a hint could only say "done" or "running" and would still have to be checked against Postgres, so it would add a second place to go wrong without saving a query. The app `Store` reads the app from the request context, so the API key guard must run before the retry middleware. The stored fingerprint is an HMAC of the request fingerprint under the store's key. It lives in the kit because every service shares the same tables and must treat a key the same way.
+
+## lock
+
+Besides advisory locks, the Postgres and Redis lockers hold a leased, renewable lock with an owner token, for work that must outlive one connection.
+
+## logger, task, upstream
+
+- `logger` redacts fields whose names look like secrets before they are written.
+- `task` (asynq on Redis) can take an idempotency key that drops a duplicate enqueue.
+- `upstream` fails over to the next endpoint on a connection error or a listed status and cools a failed endpoint down, but only calls marked idempotent are retried on another endpoint.
+
+## middleware
+
+Rate limits and lockouts that use a shared store refuse with 503 when the store fails rather than letting the request through. Named rate limits keep separate allowances, and a refused caller is reported at most once a minute. Idempotency claims carry a token so only their owner can complete or release them.
+
+## outbox
+
+Call `Enqueue` in the same transaction as the change it announces. Pick a dedupe key that is the same every time that change is retried (for example the id of the changed row). This package only adds messages; the workers that read the table claim rows for a limited time, and a message can be handed out more than once, so every handler must be safe to run twice.

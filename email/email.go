@@ -1,7 +1,6 @@
-// Defines what sending an email means: the Message, the Sender interface every provider implements, the
-// errors a service can branch on and the stand-in sender used when no provider is set up. A message is
-// checked before it leaves: it must carry a retry key, one recipient, a sender, a subject and both bodies.
-
+// Package email sends UltraFinance's transactional emails through the Sender interface every provider implements,
+// with errors a service can branch on and a stand-in sender used when no provider is set up. A Message is checked
+// before it leaves: it must carry a retry key, one recipient, a sender, a subject and both bodies.
 package email
 
 import (

@@ -1,10 +1,7 @@
-// Shared by every service that writes to the one audit trail in the shared database, so all of them hash alike.
-// Writes audit events as a hash chain, one chain for the platform, one per organization and one per app.
-// Record locks the chain's head row, gives the event the next number, hashes it together with the previous
-// event's hash, saves the event and its detail row and moves the head forward, all in the caller's transaction.
-// The before and after values and the caller's address, browser and device sit in the detail row, read from the
-// context that ClientInfo filled; the chain covers only their fingerprint, which DetailDigest recomputes.
-
+// Package audit writes audit events as hash chains (platform, per organization, per app) shared by every service.
+// Record locks the chain head, numbers the event, hashes it with the previous hash, and saves the event, its detail row
+// and the new head in the caller's transaction. The detail row holds the before and after values and the caller's
+// client from ClientInfo; the chain covers only their fingerprint, which DetailDigest recomputes.
 package audit
 
 import (

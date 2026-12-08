@@ -1,3 +1,4 @@
+// Package upstream sends HTTP calls to a list of endpoints and fails over between them.
 package upstream
 
 import (

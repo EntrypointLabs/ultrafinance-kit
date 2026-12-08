@@ -1,11 +1,7 @@
-// The claim, replay, take-over, complete and release steps both stores share. Each step works on one target: the
-// table model and the filter that finds this request's row, so the app store and the key store differ only in
-// their rows. Claim deletes the key's expired row, then inserts a new one marked in progress; if a row already
-// exists it compares keyed request fingerprints and answers replay, mismatch or still running, taking over a running
-// request whose lock has run out. Each claim's lock end time is its token: Complete saves a JSON answer and Release
-// deletes an unfinished row only while that token still matches, so a request that was taken over cannot touch the
-// newer claim.
-
+// Package idempotency remembers each write's answer in Postgres so a repeated request runs once. Both stores share
+// the claim, replay, take-over, complete and release steps: Claim deletes the key's expired row and inserts one in
+// progress; an existing row is replayed, refused as a mismatch, reported as running, or taken over once its lock has
+// run out. The lock end time is the claim's token, so Complete and Release only touch their own claim.
 package idempotency
 
 import (

@@ -1,5 +1,5 @@
 // Tests for the brand package: the SVG text carries the mark and colours, and the PNG renders are the right size,
-// filled where the blades are and clear in the centre and the corners they leave open.
+// solid on the top bar and the dot, faded on the bottom bar and clear in the ring and the gap between the bars.
 
 package brand
 
@@ -18,7 +18,7 @@ func TestSVG(t *testing.T) {
 		"lockup":  LockupSVG(Text, Ground),
 		"favicon": FaviconSVG(),
 	} {
-		if !strings.HasPrefix(doc, "<svg ") || !strings.Contains(doc, MarkPath) {
+		if !strings.HasPrefix(doc, "<svg ") || !strings.Contains(doc, MarkShapes) {
 			t.Errorf("%s: not an SVG with the mark: %s", name, doc)
 		}
 	}
@@ -30,7 +30,7 @@ func TestSVG(t *testing.T) {
 	}
 }
 
-// TestMarkPNG checks a render decodes at the asked size with ink on a blade and none at the centre.
+// TestMarkPNG checks a render decodes at the asked size with solid, faded and clear parts where the mark puts them.
 func TestMarkPNG(t *testing.T) {
 	data, err := MarkPNG(100, 0, Hex(Ground), nil)
 	if err != nil {
@@ -43,12 +43,15 @@ func TestMarkPNG(t *testing.T) {
 	if img.Bounds() != image.Rect(0, 0, 100, 100) {
 		t.Fatalf("size %v", img.Bounds())
 	}
-	alpha := func(x, y int) uint32 { _, _, _, a := img.At(x, y).RGBA(); return a }
-	if alpha(55, 10) == 0 {
-		t.Error("blade tab should be filled")
+	alpha := func(x, y int) uint32 { _, _, _, a := img.At(x, y).RGBA(); return a >> 8 }
+	if alpha(50, 5) != 255 || alpha(50, 50) != 255 {
+		t.Error("top bar and dot should be solid")
 	}
-	if alpha(50, 50) != 0 || alpha(99, 99-50) == 0 {
-		t.Error("centre must stay empty and the right blade filled")
+	if a := alpha(50, 95); a < 90 || a > 104 {
+		t.Errorf("bottom bar should be faded, alpha %d", a)
+	}
+	if alpha(50, 33) != 0 || alpha(10, 50) != 0 {
+		t.Error("ring around the dot and gap between the bars must stay clear")
 	}
 	solid, err := MarkPNG(40, 0.2, Hex(Text), Hex(Ground))
 	if err != nil {

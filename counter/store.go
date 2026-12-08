@@ -1,8 +1,7 @@
-// Redis first, Postgres when Redis fails. A Redis error marks the store degraded, is logged at most once a minute
-// and sends calls straight to Postgres for a short pause before Redis is tried again; the first Redis success clears
-// it. A call whose caller hung up is refused without marking Redis down. Without a Redis client every call goes to
-// Postgres. An error comes back only when Postgres fails as well or the caller hung up.
-
+// Package counter keeps rate limit and sign-in counts on Redis first, Postgres when Redis fails. A Redis error marks
+// the store degraded, is logged at most once a minute and sends calls straight to Postgres for a short pause; the
+// first Redis success clears it. A call whose caller hung up is refused without marking Redis down. Without a Redis
+// client every call goes to Postgres. An error comes back only when Postgres fails as well or the caller hung up.
 package counter
 
 import (

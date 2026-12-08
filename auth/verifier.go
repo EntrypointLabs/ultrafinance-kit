@@ -1,8 +1,7 @@
-// Checks incoming tokens. The header must name a key id and an algorithm the issuer is configured for, and the key
-// fetched for that id decides how the signature is checked: ML-DSA-65 keys only accept a plain alg, kid and typ JWT
-// header, other keys go through the JOSE library. Headers that name or embed their own key are refused, then the
-// issuer's claim rules are applied.
-
+// Package auth signs and verifies service and staff JWTs. An incoming token's header must name a key id and an
+// algorithm the issuer is configured for, and the key fetched for that id decides how the signature is checked:
+// ML-DSA-65 keys only accept a plain alg, kid and typ header, other keys go through the JOSE library. Headers that
+// name or embed their own key are refused, then the issuer's claim rules are applied.
 package auth
 
 import (
