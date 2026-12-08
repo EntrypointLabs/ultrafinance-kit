@@ -78,6 +78,7 @@ type JWKSFetcher struct {
 	issuers map[string]*issuer
 	sets    map[string]*keySet
 	urls    []string
+	pending []string
 }
 
 // issuer is a checked issuer setup with its allowed signing methods and refresh limiter.
@@ -191,15 +192,38 @@ func CheckAlgorithms(kind Kind, names []string) error {
 	return nil
 }
 
-// FetchOnStartup downloads every issuer's public keys now and reports any that failed.
+// FetchOnStartup downloads every issuer's keys now; only a failed user issuer is an error, since services start in any order and their keys load on first use.
 func (f *JWKSFetcher) FetchOnStartup(ctx context.Context) error {
 	var errs []error
+	var pending []string
 	for _, u := range f.urls {
-		if err := f.fetch(ctx, u); err != nil {
-			errs = append(errs, err)
+		fetchErr := f.fetch(ctx, u)
+		if fetchErr == nil {
+			continue
+		}
+		if f.onlyServices(u) {
+			pending = append(pending, u)
+			continue
+		}
+		errs = append(errs, fetchErr)
+	}
+	f.pending = pending
+	return errors.Join(errs...)
+}
+
+// Pending lists the service key addresses the startup fetch could not reach.
+func (f *JWKSFetcher) Pending() []string {
+	return f.pending
+}
+
+// onlyServices reports whether every issuer that publishes its keys at an address is a service.
+func (f *JWKSFetcher) onlyServices(jwksURL string) bool {
+	for _, is := range f.issuers {
+		if is.JWKSURL == jwksURL && is.Kind != Service {
+			return false
 		}
 	}
-	return errors.Join(errs...)
+	return true
 }
 
 // GetKey finds an issuer's public key by id, downloading the keys again at most once in a while if it is missing.

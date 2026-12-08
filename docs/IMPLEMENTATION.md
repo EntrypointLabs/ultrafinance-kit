@@ -22,7 +22,7 @@ A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the
 
 ## brand
 
-The mark (identity v2, December 2026) is two stacked rounded bars on a 32-unit square, the top bar solid and the bottom bar at 38% strength, with a dot (radius 3.4) at 16,16 and a clear ring (to radius 5.2) cut out of both bars around it. The ring is cut from the shapes rather than painted, so it shows whatever is behind the mark on light and dark grounds alike. It is one colour: Text `#F5F5F4` on the dark ground, Ground `#0D0D0D` on paper, white on Blue. Never draw it under 16 px. Mail apps do not render SVG, which is why `MarkPNG` exists.
+The mark is the pinwheel: four blades on a 100-unit square in one path (`MarkPath`), drawn with a 6-unit margin (viewBox `-6 -6 112 112`). In the product it is one colour, the current ink: Ground `#0D0D0D` on paper, Text `#F5F5F4` on the dark ground. App icons and favicons copy the profile picture: the white pinwheel on Blue `#3B6FF6`. On large icons the mark spans 44% of the side (`cmd/brandassets` pads them 28%), and on small ones it spans more so it reads at 16 px. Mail apps do not render SVG, which is why `MarkPNG` exists.
 
 ## counter
 

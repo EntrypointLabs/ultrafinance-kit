@@ -1,5 +1,5 @@
-// Draws the mark into a PNG with the standard library alone, for places that cannot show SVG such as email.
-// Each pixel is sampled 4 x 4 times against the bars and the dot, so the edges are smooth at every size.
+// Draws the pinwheel into a PNG with the standard library alone, for places that cannot show SVG such as email.
+// Each pixel is sampled 4 x 4 times against the four blades, so the edges are smooth at every size.
 
 package brand
 
@@ -9,40 +9,34 @@ import (
 	"image"
 	"image/color"
 	"image/png"
-	"math"
 )
 
 // samples is how many points per side each pixel is tested at.
 const samples = 4
 
-// These place the mark's ink on its 32 unit square: where it starts and how wide it is, the dot and the ring cut around it.
-const (
-	inkStart   = 3.0
-	inkSide    = 26.0
-	centre     = 16.0
-	dotRadius  = 3.4
-	holeRadius = 5.2
-	barRadius  = 5.0
-)
+// markSide is the side of the square the blades are drawn on, matching MarkPath.
+const markSide = 100.0
 
-// bar is one rounded bar of the mark on the 32 unit square and how strongly it is inked.
-type bar struct{ x0, y0, x1, y1, ink float64 }
+// point is a corner of a blade on the 100 unit square.
+type point struct{ x, y float64 }
 
-// bars are the solid top bar and the faded bottom bar, matching MarkShapes.
-var bars = [2]bar{
-	{x0: 3, y0: 3, x1: 29, y1: 15, ink: 1},
-	{x0: 3, y0: 17, x1: 29, y1: 29, ink: 0.38},
+// blades are the four pinwheel blades, the same corners as MarkPath.
+var blades = [4][4]point{
+	{{46, 46}, {0, 0}, {66, 0}, {66, 20}},
+	{{54, 46}, {100, 0}, {100, 66}, {80, 66}},
+	{{54, 54}, {100, 100}, {34, 100}, {34, 80}},
+	{{46, 54}, {0, 100}, {0, 34}, {20, 34}},
 }
 
 // MarkPNG draws the mark in fg on a size x size square, leaving pad (a fraction of the side) clear around its ink on every edge; bg nil leaves the square transparent.
 func MarkPNG(size int, pad float64, fg color.Color, bg color.Color) ([]byte, error) {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	fr, fgG, fb, _ := toNRGBA(fg)
-	markSide := float64(size) * (1 - 2*pad)
+	inkSide := float64(size) * (1 - 2*pad)
 	offset := float64(size) * pad
 	for py := range size {
 		for px := range size {
-			cover := coverage(px, py, offset, markSide)
+			cover := coverage(px, py, offset, inkSide)
 			img.SetNRGBA(px, py, blend(cover, color.NRGBA{fr, fgG, fb, 255}, bg))
 		}
 	}
@@ -53,44 +47,41 @@ func MarkPNG(size int, pad float64, fg color.Color, bg color.Color) ([]byte, err
 	return buf.Bytes(), nil
 }
 
-// coverage returns how much ink covers the pixel at px, py, counting the faded bar at its own strength.
-func coverage(px, py int, offset, markSide float64) float64 {
-	ink := 0.0
+// coverage returns the share of the pixel at px, py that falls on a blade.
+func coverage(px, py int, offset, inkSide float64) float64 {
+	hits := 0
 	for sy := range samples {
 		for sx := range samples {
-			x := inkStart + (float64(px)+(float64(sx)+0.5)/samples-offset)/markSide*inkSide
-			y := inkStart + (float64(py)+(float64(sy)+0.5)/samples-offset)/markSide*inkSide
-			ink += inkAt(x, y)
+			x := (float64(px) + (float64(sx)+0.5)/samples - offset) / inkSide * markSide
+			y := (float64(py) + (float64(sy)+0.5)/samples - offset) / inkSide * markSide
+			if onBlade(x, y) {
+				hits++
+			}
 		}
 	}
-	return ink / (samples * samples)
+	return float64(hits) / (samples * samples)
 }
 
-// inkAt returns how strongly the point x, y on the 32 unit square is inked: the dot is solid, the ring is clear, and the bars carry their own strength.
-func inkAt(x, y float64) float64 {
-	d := math.Hypot(x-centre, y-centre)
-	if d <= dotRadius {
-		return 1
-	}
-	if d < holeRadius {
-		return 0
-	}
-	for _, b := range bars {
-		if inRoundedBar(b, x, y) {
-			return b.ink
+// onBlade reports whether x, y on the 100 unit square lies inside any blade.
+func onBlade(x, y float64) bool {
+	for _, b := range blades {
+		if inside(b, x, y) {
+			return true
 		}
 	}
-	return 0
+	return false
 }
 
-// inRoundedBar reports whether x, y lies inside the bar once its corners are rounded.
-func inRoundedBar(b bar, x, y float64) bool {
-	if x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1 {
-		return false
+// inside reports whether x, y lies inside the four-cornered blade, by counting edge crossings to its right.
+func inside(b [4]point, x, y float64) bool {
+	in := false
+	for i, j := 0, len(b)-1; i < len(b); j, i = i, i+1 {
+		p, q := b[i], b[j]
+		if (p.y > y) != (q.y > y) && x < (q.x-p.x)*(y-p.y)/(q.y-p.y)+p.x {
+			in = !in
+		}
 	}
-	nx := min(max(x, b.x0+barRadius), b.x1-barRadius)
-	ny := min(max(y, b.y0+barRadius), b.y1-barRadius)
-	return math.Hypot(x-nx, y-ny) <= barRadius
+	return in
 }
 
 // blend mixes the mark colour over the background by the coverage, or sets it as alpha when there is no background.

@@ -1,5 +1,5 @@
-// Package brand is the UltraFinance mark, its lockups and colours as SVG text, built from MarkShapes so every copy
-// matches. MarkSVG, LockupSVG and FaviconSVG return whole SVG documents ready to save or serve.
+// Package brand is the UltraFinance pinwheel mark, its lockups and colours as SVG text, built from MarkPath so every
+// copy matches. MarkSVG, LockupSVG and FaviconSVG return whole SVG documents ready to save or serve.
 package brand
 
 import "fmt"
@@ -15,29 +15,36 @@ const (
 	Blue    = "#3B6FF6"
 )
 
-// MarkShapes is the mark on a 32 unit square: a solid top bar, a faded bottom bar and a dot, with the ring around the dot cut out of both bars.
-const MarkShapes = `<path d="M8 3H24A5 5 0 0 1 29 8V10A5 5 0 0 1 24 15H21.103A5.2 5.2 0 0 0 10.897 15H8A5 5 0 0 1 3 10V8A5 5 0 0 1 8 3Z"/>` +
-	`<path opacity=".38" d="M8 17H10.897A5.2 5.2 0 0 0 21.103 17H24A5 5 0 0 1 29 22V24A5 5 0 0 1 24 29H8A5 5 0 0 1 3 24V22A5 5 0 0 1 8 17Z"/>` +
-	`<circle cx="16" cy="16" r="3.4"/>`
+// MarkPath is the pinwheel: four blades on a 100 unit square, one path so every copy matches.
+const MarkPath = "M46 46L0 0H66V20ZM54 46L100 0V66H80ZM54 54L100 100H34V80ZM46 54L0 100V34H20Z"
 
-// MarkSVG returns the mark alone on its 32 unit square, filled with the given colour.
+// MarkShapes is the mark as SVG shapes, for documents that set their own fill.
+const MarkShapes = `<path d="` + MarkPath + `"/>`
+
+// markViewBox frames the mark with a 6 unit margin so its points do not touch the edge.
+const markViewBox = "-6 -6 112 112"
+
+// iconMark is how much of a small icon's side the mark spans, larger than on the profile picture so it reads at 16 px.
+const iconMark = 0.64
+
+// MarkSVG returns the mark alone with its margin, filled with the given colour.
 func MarkSVG(fill string) string {
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><g fill="%s">%s</g></svg>`, fill, MarkShapes)
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="%s"><g fill="%s">%s</g></svg>`, markViewBox, fill, MarkShapes)
 }
 
-// LockupSVG returns the horizontal lockup, the mark and the name, in the given colour on the given background, or on none when bg is empty.
+// LockupSVG returns the mark and the name in the given colour on the given background, or none when bg is empty; the name is fitted to a fixed width so a fallback font never clips it.
 func LockupSVG(fill, bg string) string {
 	rect := ""
 	if bg != "" {
 		rect = fmt.Sprintf(`<rect width="720" height="128" fill="%s"/>`, bg)
 	}
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 128">%s<g fill="%s"><g transform="translate(10.25 12) scale(3.25)">%s</g>`+
-		`<text x="132" y="96" font-family="Geist, Inter, sans-serif" font-weight="600" font-size="108" letter-spacing="-3.8">%s</text></g></svg>`,
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 128">%s<g fill="%s"><g transform="translate(20 22) scale(.84)">%s</g>`+
+		`<text x="132" y="96" font-family="Geist, Inter, sans-serif" font-weight="600" font-size="108" letter-spacing="-3.8" textLength="560" lengthAdjust="spacingAndGlyphs">%s</text></g></svg>`,
 		rect, fill, MarkShapes, Name)
 }
 
-// FaviconSVG returns the mark with the clear space around it, dark on light pages and light on dark ones.
+// FaviconSVG returns the app icon: the white pinwheel on the brand blue, as on the profile picture.
 func FaviconSVG() string {
-	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">`+
-		`<style>g{fill:%s}@media (prefers-color-scheme:dark){g{fill:%s}}</style><g>%s</g></svg>`, Ground, Text, MarkShapes)
+	return fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="%s"/>`+
+		`<g fill="#FFFFFF" transform="translate(%g %g) scale(%g)">%s</g></svg>`, Blue, 50-iconMark*50, 50-iconMark*50, iconMark, MarkShapes)
 }

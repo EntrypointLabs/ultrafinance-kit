@@ -775,12 +775,20 @@ func TestFetcher(t *testing.T) {
 		if err := ok.FetchOnStartup(context.Background()); err != nil {
 			t.Fatalf("expected startup fetch to succeed: %v", err)
 		}
-		failing := newFetcher(t, time.Second,
+		services := newFetcher(t, time.Second,
 			Issuer{Name: "router", JWKSURL: good.url, Kind: Service},
 			Issuer{Name: "notifier", JWKSURL: bad.url, Kind: Service},
 		)
-		if err := failing.FetchOnStartup(context.Background()); err == nil {
-			t.Fatal("expected startup fetch to fail when one issuer is down")
+		err := services.FetchOnStartup(context.Background())
+		if pending := services.Pending(); err != nil || len(pending) != 1 || pending[0] != bad.url {
+			t.Fatalf("expected the down service issuer to be pending, got %v, %v", pending, err)
+		}
+		users := newFetcher(t, time.Second,
+			Issuer{Name: "router", JWKSURL: good.url, Kind: Service},
+			Issuer{Name: "people", JWKSURL: bad.url, Kind: User},
+		)
+		if err := users.FetchOnStartup(context.Background()); err == nil {
+			t.Fatal("expected startup fetch to fail when a user issuer is down")
 		}
 	})
 

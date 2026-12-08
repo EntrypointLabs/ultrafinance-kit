@@ -41,20 +41,22 @@ func write(dir string) error {
 		"brand/mark-reversed.svg":   brand.MarkSVG(brand.Text),
 		"brand/lockup.svg":          brand.LockupSVG(brand.Ground, ""),
 		"brand/lockup-reversed.svg": brand.LockupSVG(brand.Text, brand.Ground),
+		"brand/logo-light.svg":      brand.LockupSVG(brand.Ground, ""),
+		"brand/logo-dark.svg":       brand.LockupSVG(brand.Text, ""),
 	}
 	for path, doc := range svgs {
 		if err := save(filepath.Join(dir, path), []byte(doc)); err != nil {
 			return err
 		}
 	}
-	ground, text := brand.Hex(brand.Ground), brand.Hex(brand.Text)
+	ground, text, white, blue := brand.Hex(brand.Ground), brand.Hex(brand.Text), brand.Hex("#FFFFFF"), brand.Hex(brand.Blue)
 	pngs := []pngAsset{
-		{"favicon-32.png", 32, 0.06, text, ground},
-		{"apple-touch-icon.png", 180, 0.22, text, ground},
-		{"icon-192.png", 192, 0.22, text, ground},
-		{"icon-512.png", 512, 0.22, text, ground},
-		{"email/logo.png", 40, 0, ground, nil},
-		{"email/logo-dark.png", 40, 0, text, nil},
+		{"favicon-32.png", 32, 0.18, white, blue},
+		{"apple-touch-icon.png", 180, 0.28, white, blue},
+		{"icon-192.png", 192, 0.28, white, blue},
+		{"icon-512.png", 512, 0.28, white, blue},
+		{"email/logo.png", 40, 0.05, ground, nil},
+		{"email/logo-dark.png", 40, 0.05, text, nil},
 	}
 	for _, a := range pngs {
 		data, err := brand.MarkPNG(a.size, a.pad, a.fg, a.bg)

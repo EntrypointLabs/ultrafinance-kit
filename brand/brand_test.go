@@ -1,5 +1,5 @@
-// Tests for the brand package: the SVG text carries the mark and colours, and the PNG renders are the right size,
-// solid on the top bar and the dot, faded on the bottom bar and clear in the ring and the gap between the bars.
+// Tests for the brand package: the SVG text carries the pinwheel and colours, and the PNG renders are the right size,
+// solid on the blades and clear in the gaps between them and at the centre.
 
 package brand
 
@@ -25,12 +25,12 @@ func TestSVG(t *testing.T) {
 	if !strings.Contains(LockupSVG(Text, Ground), Name) || strings.Contains(LockupSVG(Text, ""), "<rect") {
 		t.Error("lockup must carry the name and draw a background only when one is given")
 	}
-	if !strings.Contains(FaviconSVG(), "prefers-color-scheme:dark") {
-		t.Error("favicon must follow dark mode")
+	if !strings.Contains(FaviconSVG(), `fill="`+Blue+`"`) || !strings.Contains(FaviconSVG(), `fill="#FFFFFF"`) {
+		t.Error("favicon must be the white pinwheel on the brand blue")
 	}
 }
 
-// TestMarkPNG checks a render decodes at the asked size with solid, faded and clear parts where the mark puts them.
+// TestMarkPNG checks a render decodes at the asked size with solid blades and clear gaps where the pinwheel puts them.
 func TestMarkPNG(t *testing.T) {
 	data, err := MarkPNG(100, 0, Hex(Ground), nil)
 	if err != nil {
@@ -44,14 +44,15 @@ func TestMarkPNG(t *testing.T) {
 		t.Fatalf("size %v", img.Bounds())
 	}
 	alpha := func(x, y int) uint32 { _, _, _, a := img.At(x, y).RGBA(); return a >> 8 }
-	if alpha(50, 5) != 255 || alpha(50, 50) != 255 {
-		t.Error("top bar and dot should be solid")
+	for _, p := range [][2]int{{40, 10}, {90, 40}, {60, 90}, {10, 60}} {
+		if alpha(p[0], p[1]) != 255 {
+			t.Errorf("blade at %v should be solid", p)
+		}
 	}
-	if a := alpha(50, 95); a < 90 || a > 104 {
-		t.Errorf("bottom bar should be faded, alpha %d", a)
-	}
-	if alpha(50, 33) != 0 || alpha(10, 50) != 0 {
-		t.Error("ring around the dot and gap between the bars must stay clear")
+	for _, p := range [][2]int{{50, 50}, {75, 10}, {90, 75}, {25, 90}, {10, 25}} {
+		if alpha(p[0], p[1]) != 0 {
+			t.Errorf("gap at %v must stay clear", p)
+		}
 	}
 	solid, err := MarkPNG(40, 0.2, Hex(Text), Hex(Ground))
 	if err != nil {

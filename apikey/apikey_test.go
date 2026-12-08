@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,6 +112,23 @@ func TestFromHTTP(t *testing.T) {
 	req, ok := FromHTTP(r, "1.2.3.4")
 	require.True(t, ok)
 	require.Equal(t, Request{Token: "uf_sk_test_x.y", Origin: "https://a.example", BundleID: "com.a", IP: "1.2.3.4"}, req)
+}
+
+// TestScopeLists checks every scope is listed once and publishable keys may hold only read scopes that are in the full list.
+func TestScopeLists(t *testing.T) {
+	seen := map[string]bool{}
+	for _, scope := range Scopes {
+		require.False(t, seen[scope], scope)
+		seen[scope] = true
+	}
+	for _, scope := range []string{ScopeMarketsWrite, ScopeAppsRead, ScopeAppsWrite, ScopeWebhooksRead, ScopeWebhooksWrite, ScopeAgentsRead, ScopeAgentsWrite, ScopeLogsRead, ScopeAuditRead} {
+		require.True(t, seen[scope], scope)
+		require.NotContains(t, ReadScopes, scope)
+	}
+	for _, scope := range ReadScopes {
+		require.True(t, seen[scope], scope)
+		require.True(t, strings.HasSuffix(scope, ":read"), scope)
+	}
 }
 
 // TestHasScope checks scope lookup on a key.
