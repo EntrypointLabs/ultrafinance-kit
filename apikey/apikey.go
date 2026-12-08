@@ -1,7 +1,7 @@
 // Package apikey checks API keys: the secret must match its stored SHA-256 hash, the key must not be expired, and the
 // caller's address or website must be on both the app's list and the key's own list where either is set. An agent
-// key's agent must be active and the app must accept the key. Last use is recorded at most once per interval, and a
-// failure to record it never refuses the request.
+// key's agent must be active, and the key comes back with the agent's daily spend limit. The app must accept the key.
+// Last use is recorded at most once per interval, and a failure to record it never refuses the request.
 package apikey
 
 import (
@@ -84,8 +84,9 @@ type Row struct {
 	RevokedReason    *string    `bun:"revoked_reason"`
 	CreatedAt        time.Time  `bun:"created_at,nullzero,default:now()"`
 
-	AppAllowedIPs     []string `bun:"app_allowed_ips,array,scanonly"`
-	AppAllowedOrigins []string `bun:"app_allowed_origins,array,scanonly"`
+	AppAllowedIPs         []string `bun:"app_allowed_ips,array,scanonly"`
+	AppAllowedOrigins     []string `bun:"app_allowed_origins,array,scanonly"`
+	AgentSpendLimitUSDDay *string  `bun:"agent_spend_limit_usd_day,scanonly"`
 }
 
 // App is any bun model of the app table that can tell its status; Verify loads the key's app into it.
@@ -130,7 +131,7 @@ func NewVerifier(db bun.IDB, lastUsedEvery time.Duration) *Verifier {
 	return &Verifier{db: db, lastUsedEvery: lastUsedEvery}
 }
 
-// Verify returns the key a request may use and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded.
+// Verify returns the key a request may use, with an agent key's daily spend limit, and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded.
 func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error) {
 	_, keySecret, _ := strings.Cut(req.Token, ".")
 	keyID, ok := KeyIDOf(req.Token)
@@ -158,20 +159,35 @@ func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error
 		return Row{}, ErrAppUnavailable
 	}
 	if key.AgentID != nil {
-		active, err := v.db.NewSelect().Table("agent").
-			Where("app_id = ?", key.AppID).
-			Where("id = ?", key.AgentID).
-			Where("status = ?", agentActive).
-			Exists(ctx)
+		limit, err := v.agentSpendLimit(ctx, key)
 		if err != nil {
-			return Row{}, fmt.Errorf("apikey: agent: %w", err)
+			return Row{}, err
 		}
-		if !active {
-			return Row{}, ErrAgentInactive
-		}
+		key.AgentSpendLimitUSDDay = limit
 	}
 	v.touch(ctx, key, req.IP)
 	return key, nil
+}
+
+// agentSpendLimit returns the daily spend limit in USD of an agent key's agent, nil when it has none, or ErrAgentInactive when the agent is paused or retired.
+func (v *Verifier) agentSpendLimit(ctx context.Context, key Row) (*string, error) {
+	var limit sql.NullString
+	err := v.db.NewSelect().Table("agent").
+		Column("spend_limit_usd_day").
+		Where("app_id = ?", key.AppID).
+		Where("id = ?", key.AgentID).
+		Where("status = ?", agentActive).
+		Scan(ctx, &limit)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrAgentInactive
+	}
+	if err != nil {
+		return nil, fmt.Errorf("apikey: agent: %w", err)
+	}
+	if !limit.Valid {
+		return nil, nil
+	}
+	return &limit.String, nil
 }
 
 // lookupError turns a missing row into ErrDenied and wraps any other database error.
