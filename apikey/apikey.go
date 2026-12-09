@@ -1,6 +1,6 @@
 // Package apikey checks API keys: the secret must match its stored SHA-256 hash, the key must not be expired, and the
 // caller's address or website must be on both the app's list and the key's own list where either is set. An agent
-// key's agent must be active, and the key comes back with the agent's daily spend limit. The app must accept the key.
+// key's agent must be active and not expired, and the key comes back with the agent's allowance. The app must accept the key.
 // Last use is recorded at most once per interval, and a failure to record it never refuses the request.
 package apikey
 
@@ -42,12 +42,14 @@ const (
 	maxKeyIDLength  = 64
 )
 
-// These are the error codes sent when a key is refused because of where the request came from or because a test key tried to write, and the target type audit events name a key by.
+// These are the error codes sent when a key is refused because of where the request came from, because a test key tried to write, or because its agent has expired or may not use the channel, and the target type audit events name a key by.
 const (
-	CodeIPNotAllowed     = "ip_not_allowed"
-	CodeOriginNotAllowed = "origin_not_allowed"
-	CodeTestKeyReadOnly  = "test_key_read_only"
-	AuditTarget          = "api_key"
+	CodeIPNotAllowed      = "ip_not_allowed"
+	CodeOriginNotAllowed  = "origin_not_allowed"
+	CodeTestKeyReadOnly   = "test_key_read_only"
+	CodeAgentExpired      = "agent_expired"
+	CodeAgentAccessDenied = "agent_access_denied"
+	AuditTarget           = "api_key"
 )
 
 var ErrDenied = errors.New("apikey: key refused")
@@ -55,6 +57,8 @@ var ErrDenied = errors.New("apikey: key refused")
 var ErrAppUnavailable = errors.New("apikey: this app cannot be used with this key right now")
 
 var ErrAgentInactive = errors.New("apikey: this agent is paused or retired")
+
+var ErrAgentExpired = errors.New("apikey: this agent's access has expired")
 
 var ErrIPNotAllowed = errors.New("apikey: this key cannot be used from this address")
 
@@ -87,6 +91,38 @@ type Row struct {
 	AppAllowedIPs         []string `bun:"app_allowed_ips,array,scanonly"`
 	AppAllowedOrigins     []string `bun:"app_allowed_origins,array,scanonly"`
 	AgentSpendLimitUSDDay *string  `bun:"agent_spend_limit_usd_day,scanonly"`
+	AgentOrderLimitUSD    *string  `bun:"agent_order_limit_usd,scanonly"`
+	AgentMaxLeverage      *string  `bun:"agent_max_leverage,scanonly"`
+	AgentAllowedMarkets   []string `bun:"agent_allowed_markets,array,scanonly"`
+	AgentAccess           string   `bun:"agent_access,scanonly"`
+}
+
+// These are the channels an agent's keys may be used on.
+const (
+	AgentAccessAPI  = "api"
+	AgentAccessMCP  = "mcp"
+	AgentAccessBoth = "both"
+)
+
+// agentAllowance is what the agent table says an agent's keys may do.
+type agentAllowance struct {
+	SpendLimitUSDDay *string    `bun:"spend_limit_usd_day"`
+	OrderLimitUSD    *string    `bun:"order_limit_usd"`
+	MaxLeverage      *string    `bun:"max_leverage"`
+	AllowedMarkets   []string   `bun:"allowed_markets,array"`
+	Access           string     `bun:"access"`
+	ExpiresAt        *time.Time `bun:"expires_at"`
+}
+
+// AllowsChannel reports whether a key may be used on the MCP channel when mcp is set, or on the REST API otherwise; only an agent key can be limited to one.
+func (r Row) AllowsChannel(mcp bool) bool {
+	switch r.AgentAccess {
+	case AgentAccessAPI:
+		return !mcp
+	case AgentAccessMCP:
+		return mcp
+	}
+	return true
 }
 
 // App is any bun model of the app table that can tell its status; Verify loads the key's app into it.
@@ -131,7 +167,7 @@ func NewVerifier(db bun.IDB, lastUsedEvery time.Duration) *Verifier {
 	return &Verifier{db: db, lastUsedEvery: lastUsedEvery}
 }
 
-// Verify returns the key a request may use, with an agent key's daily spend limit, and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded.
+// Verify returns the key a request may use, with an agent key's allowance, and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded.
 func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error) {
 	_, keySecret, _ := strings.Cut(req.Token, ".")
 	keyID, ok := KeyIDOf(req.Token)
@@ -159,35 +195,35 @@ func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error
 		return Row{}, ErrAppUnavailable
 	}
 	if key.AgentID != nil {
-		limit, err := v.agentSpendLimit(ctx, key)
-		if err != nil {
+		if err := v.agentAllowance(ctx, &key); err != nil {
 			return Row{}, err
 		}
-		key.AgentSpendLimitUSDDay = limit
 	}
 	v.touch(ctx, key, req.IP)
 	return key, nil
 }
 
-// agentSpendLimit returns the daily spend limit in USD of an agent key's agent, nil when it has none, or ErrAgentInactive when the agent is paused or retired.
-func (v *Verifier) agentSpendLimit(ctx context.Context, key Row) (*string, error) {
-	var limit sql.NullString
+// agentAllowance fills an agent key with its agent's limits, allowed markets and channels, or returns ErrAgentInactive when the agent is paused or retired and ErrAgentExpired once its expiry has passed.
+func (v *Verifier) agentAllowance(ctx context.Context, key *Row) error {
+	var agent agentAllowance
 	err := v.db.NewSelect().Table("agent").
-		Column("spend_limit_usd_day").
+		Column("spend_limit_usd_day", "order_limit_usd", "max_leverage", "allowed_markets", "access", "expires_at").
 		Where("app_id = ?", key.AppID).
 		Where("id = ?", key.AgentID).
 		Where("status = ?", agentActive).
-		Scan(ctx, &limit)
+		Scan(ctx, &agent)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrAgentInactive
+		return ErrAgentInactive
 	}
 	if err != nil {
-		return nil, fmt.Errorf("apikey: agent: %w", err)
+		return fmt.Errorf("apikey: agent: %w", err)
 	}
-	if !limit.Valid {
-		return nil, nil
+	if agent.ExpiresAt != nil && !agent.ExpiresAt.After(time.Now()) {
+		return ErrAgentExpired
 	}
-	return &limit.String, nil
+	key.AgentSpendLimitUSDDay, key.AgentOrderLimitUSD, key.AgentMaxLeverage = agent.SpendLimitUSDDay, agent.OrderLimitUSD, agent.MaxLeverage
+	key.AgentAllowedMarkets, key.AgentAccess = agent.AllowedMarkets, agent.Access
+	return nil
 }
 
 // lookupError turns a missing row into ErrDenied and wraps any other database error.
@@ -289,6 +325,8 @@ func Refusal(err error) *httperror.Error {
 		return httperror.Forbidden("this app cannot be used with this key right now")
 	case errors.Is(err, ErrAgentInactive):
 		return httperror.Forbidden("this agent is paused or retired")
+	case errors.Is(err, ErrAgentExpired):
+		return httperror.New(http.StatusUnauthorized, CodeAgentExpired, "this agent's access has expired")
 	}
 	return nil
 }

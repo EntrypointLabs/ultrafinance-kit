@@ -8,7 +8,7 @@ A `Shield` is built once per service over shared stores (`counter.Store` in prod
 
 ## apikey
 
-A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the key id alone. Secrets are stored only as their SHA-256 hash and compared in constant time. The app's and the key's trusted networks and websites must both allow the caller wherever either is set, so a key can only narrow its app. Refusals are `ErrIPNotAllowed` / `ErrOriginNotAllowed`, which `Refusal` maps to 403 `ip_not_allowed` / `origin_not_allowed`. The permission names live here so the issuing service and every checking service agree on the list.
+A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the key id alone. Secrets are stored only as their SHA-256 hash and compared in constant time. The app's and the key's trusted networks and websites must both allow the caller wherever either is set, so a key can only narrow its app. Refusals are `ErrIPNotAllowed` / `ErrOriginNotAllowed`, which `Refusal` maps to 403 `ip_not_allowed` / `origin_not_allowed`. The permission names live here so the issuing service and every checking service agree on the list. An agent key is read with its agent in one query: a paused or retired agent is `ErrAgentInactive`, one past its `expires_at` is `ErrAgentExpired` (401 `agent_expired`), and the key comes back with the agent's daily and per-order limits, maximum leverage, allowed markets and access channel (`AllowsChannel` tells the REST API from MCP).
 
 ## audit
 

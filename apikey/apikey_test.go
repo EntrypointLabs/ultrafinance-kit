@@ -155,3 +155,14 @@ func TestHasScope(t *testing.T) {
 	require.False(t, HasScope(old, ScopeCustomersRead))
 	require.False(t, HasScope(old, ScopeCopyRead))
 }
+
+// TestAllowsChannel checks an agent key limited to one channel is refused on the other and every other key passes on both.
+func TestAllowsChannel(t *testing.T) {
+	require.True(t, Row{}.AllowsChannel(true))
+	require.True(t, Row{AgentAccess: AgentAccessBoth}.AllowsChannel(false))
+	require.True(t, Row{AgentAccess: AgentAccessAPI}.AllowsChannel(false))
+	require.False(t, Row{AgentAccess: AgentAccessAPI}.AllowsChannel(true))
+	require.True(t, Row{AgentAccess: AgentAccessMCP}.AllowsChannel(true))
+	require.False(t, Row{AgentAccess: AgentAccessMCP}.AllowsChannel(false))
+	require.Equal(t, CodeAgentExpired, Refusal(ErrAgentExpired).Code)
+}

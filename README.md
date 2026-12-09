@@ -6,7 +6,7 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 | --- | --- |
 | `abuse` | The shield every service puts in front of its routes: lockout after failed sign-ins by address and API key id, strict limits for sensitive routes, and security events written to the platform trail at most once per window. |
 | `apidocs` | Serves a service's OpenAPI spec and reference page, with the UltraFinance favicon. |
-| `apikey` | Verifies business API keys (hash, expiry, app and key trusted networks and websites, app status) and their scopes; lists business websites for CORS. |
+| `apikey` | Verifies business API keys (hash, expiry, app and key trusted networks and websites, app status, an agent's status, expiry and allowance) and their scopes; lists business websites for CORS. |
 | `audit` | Writes the hash-chained audit trail, locking trails in the order organization, app, platform; each event's erasable detail keeps the caller's address, user agent and device id taken from the request. |
 | `auth` | Signs service tokens with ML-DSA-65 and verifies staff and service JWTs against each issuer's JWKS. |
 | `brand` | The UltraFinance identity v2: the mark, the lockups and the colours as SVG text, and PNG renders of the mark for places that cannot show SVG. `cmd/brandassets <folder>` writes every logo file the sites and the email layout use. |
@@ -17,6 +17,7 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 | `idempotency` | The Postgres stores behind replay-safe writes (`idempotency_record` per app, `idempotency_key` for everything else, with an optional per-caller cap), namespaced per service, with an owner token per claim. Postgres is the source of truth; no Redis in front. |
 | `lock` | Postgres advisory locks and leased Postgres/Redis locks so replicas take turns. |
 | `logger` | The zap logger with request ids and secret redaction. |
+| `marketclass` | Sorts a market into the asset class leverage caps are set for (crypto, stocks, commodities or forex), from the venue's own class name or else its symbol. |
 | `middleware` | Request ids, logs, recovery, CORS, gzip over 5 KB, named rate limits and failed sign-in counts shared through Redis, the caller's address, user agent and `X-UF-Device-Id` for the audit trail, idempotency. |
 | `outbox` | Queues messages in the same transaction as the change they describe. |
 | `postgres` | The bun pool, and migrations run under an advisory lock. |
