@@ -439,12 +439,12 @@ func TestRender(t *testing.T) {
 	t.Run("a tailored name uses its own wording and any other suffix falls back", func(t *testing.T) {
 		t.Parallel()
 		data := map[string]any{"App": "Kora Trade", "Capability": "Perps"}
-		tailored, err := Render(testConfig(), "capability_approved/copy_trading", data)
-		if err != nil || tailored.Subject != "Copy trading is approved for Kora Trade" {
+		tailored, err := Render(testConfig(), "capability_restored/copy_trading", data)
+		if err != nil || tailored.Subject != "Copy trading is available again for Kora Trade" {
 			t.Fatalf("tailored = %q, %v", tailored.Subject, err)
 		}
-		fallback, err := Render(testConfig(), "capability_approved/perps", data)
-		if err != nil || fallback.Subject != "Perps is approved for Kora Trade" {
+		fallback, err := Render(testConfig(), "capability_restored/perps", data)
+		if err != nil || fallback.Subject != "Perps is available again for Kora Trade" {
 			t.Fatalf("fallback = %q, %v", fallback.Subject, err)
 		}
 	})
