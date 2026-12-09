@@ -15,13 +15,14 @@ const (
 	CodeInternal      = "internal"
 )
 
-// Error is an API error with its HTTP status, short code, message and cause; Public lets a server error show its message.
+// Error is an API error with its HTTP status, short code, message and cause; Public lets a server error show its message, and Transient marks a refusal that rests on state or time that can change, made before anything was done.
 type Error struct {
-	Status  int
-	Code    string
-	Message string
-	Err     error
-	Public  bool
+	Status    int
+	Code      string
+	Message   string
+	Err       error
+	Public    bool
+	Transient bool
 }
 
 // Error returns the message, followed by the cause when there is one.
@@ -42,6 +43,13 @@ func (e *Error) Wrap(err error) *Error {
 	wrapped := *e
 	wrapped.Err = err
 	return &wrapped
+}
+
+// AsTransient returns a copy of the error marked as a refusal that rests on state or time that can change, so a retry key never keeps it; only mark a refusal made before the request changed anything.
+func (e *Error) AsTransient() *Error {
+	marked := *e
+	marked.Transient = true
+	return &marked
 }
 
 // New builds an API error from a status, code and message.

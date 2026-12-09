@@ -94,9 +94,12 @@ func Handle(c *gin.Context, err error, l *zap.Logger) {
 	(*Mapper)(nil).Handle(c, err, l)
 }
 
-// Write sends the error reply, hiding the details of server errors unless the error is marked public.
+// Write sends the error reply, hiding the details of server errors unless the error is marked public, and names a transient refusal in its header.
 func Write(c *gin.Context, he *Error) {
 	msg := he.Message
+	if he.Transient {
+		c.Header(TransientHeader, "true")
+	}
 	if he.Status >= http.StatusInternalServerError && !he.Public {
 		msg = genericMessage(he.Status)
 	}
@@ -109,11 +112,17 @@ func Write(c *gin.Context, he *Error) {
 	})
 }
 
-// These are the header every 429 carries and the wait it names when the code that refused set none.
+// These are the header every 429 carries, the wait it names when the code that refused set none, and the header that marks a transient refusal.
 const (
 	retryAfter        = "Retry-After"
 	defaultRetryAfter = "60"
+	TransientHeader   = "Idempotent-Transient"
 )
+
+// IsTransient reports whether a reply's headers mark it a transient refusal, one a retry key never keeps.
+func IsTransient(h http.Header) bool {
+	return h.Get(TransientHeader) == "true"
+}
 
 // genericMessage returns the standard text for a status code.
 func genericMessage(status int) string {

@@ -145,3 +145,19 @@ func TestTooManyRequestsCarriesRetryAfter(t *testing.T) {
 		t.Fatalf("Retry-After = %q, want 7", got)
 	}
 }
+
+// TestTransientRefusalIsMarked checks a transient refusal names itself in its header, keeps the mark through Wrap and Map, and leaves the original unmarked.
+func TestTransientRefusalIsMarked(t *testing.T) {
+	plain := New(http.StatusUnprocessableEntity, "daily_turnover_exceeded", "over the daily limit")
+	marked := plain.AsTransient().Wrap(errNotFound)
+	if plain.Transient || !marked.Transient || !NewMapper().Map(fmt.Errorf("wrapped: %w", marked)).Transient {
+		t.Fatalf("plain %v marked %v", plain.Transient, marked.Transient)
+	}
+	rec, body, _ := serve(t, nil, marked)
+	if !IsTransient(rec.Header()) || body.Error.Code != "daily_turnover_exceeded" {
+		t.Fatalf("header %q code %q", rec.Header().Get(TransientHeader), body.Error.Code)
+	}
+	if rec, _, _ := serve(t, nil, plain); IsTransient(rec.Header()) {
+		t.Fatal("a plain refusal is marked transient")
+	}
+}

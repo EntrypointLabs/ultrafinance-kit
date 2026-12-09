@@ -9,16 +9,19 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
 	"github.com/uptrace/bun/driver/pgdriver"
 
+	"github.com/EntrypointLabs/ultrafinance-kit/httperror"
 	"github.com/EntrypointLabs/ultrafinance-kit/middleware"
 )
 
@@ -240,4 +243,47 @@ func TestKeyStoreNoLockHoldsWindow(t *testing.T) {
 	_, outcome, err = s.Claim(ctx, "try:0", "signin", 50*time.Millisecond)
 	require.NoError(t, err)
 	require.Equal(t, middleware.ClaimAcquired, outcome, "the window ended, so the slot is free again")
+}
+
+// TestTransientRefusalIsNotKept checks on Postgres that a paused refusal frees its key so the same key places the trade once the pause ends, while a refusal after acting is replayed without acting again.
+func TestTransientRefusalIsNotKept(t *testing.T) {
+	db := testTable(t)
+	gin.SetMode(gin.TestMode)
+	paused := true
+	acted := 0
+	e := gin.New()
+	e.Use(middleware.Idempotency(time.Hour, middleware.WithIdempotencyStore(NewKeys(db, time.Minute, []byte("k"), nil, 0))))
+	e.POST("/trades", func(c *gin.Context) {
+		if paused {
+			httperror.Write(c, httperror.New(http.StatusLocked, "signing_paused", "trading is paused for this business").AsTransient())
+			return
+		}
+		acted++
+		c.JSON(http.StatusCreated, gin.H{"trade": acted})
+	})
+	e.POST("/sends", func(c *gin.Context) {
+		acted++
+		httperror.Write(c, httperror.New(http.StatusUnprocessableEntity, "rejected", "the venue refused the order"))
+	})
+	send := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		req.Header.Set(middleware.IdempotencyKeyHeader, "k1")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		return rec
+	}
+	require.Equal(t, http.StatusLocked, send("/trades").Code)
+	require.Equal(t, http.StatusLocked, send("/trades").Code)
+	paused = false
+	placed := send("/trades")
+	require.Equal(t, http.StatusCreated, placed.Code)
+	replayed := send("/trades")
+	require.Equal(t, "true", replayed.Header().Get(middleware.IdempotencyReplayedHeader))
+	require.Equal(t, placed.Body.String(), replayed.Body.String())
+	require.Equal(t, 1, acted)
+	first := send("/sends")
+	second := send("/sends")
+	require.Equal(t, http.StatusUnprocessableEntity, second.Code)
+	require.Equal(t, first.Body.String(), second.Body.String())
+	require.Equal(t, 2, acted)
 }

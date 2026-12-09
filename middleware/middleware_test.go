@@ -437,15 +437,17 @@ func storeFactories() map[string]storeFactory {
 	}
 }
 
-// idemServer is a test server with retry-safe routes that counts how often the handler runs.
+// idemServer is a test server with retry-safe routes that counts how often the handler runs and how often it acted.
 type idemServer struct {
 	engine *gin.Engine
 	store  IdempotencyStore
 	calls  atomic.Int32
+	acted  atomic.Int32
 	status atomic.Int32
+	paused atomic.Bool
 }
 
-// newIdemServer builds a test server with an orders route and a route that always crashes.
+// newIdemServer builds a test server with an orders route, a trade route that refuses while paused, a send route that acts and then is refused, and a route that always crashes.
 func newIdemServer(store IdempotencyStore, opts ...IdempotencyOption) *idemServer {
 	s := &idemServer{engine: gin.New(), store: store}
 	s.status.Store(http.StatusCreated)
@@ -454,6 +456,20 @@ func newIdemServer(store IdempotencyStore, opts ...IdempotencyOption) *idemServe
 	s.engine.POST("/orders", Idempotency(time.Minute, opts...), func(c *gin.Context) {
 		n := s.calls.Add(1)
 		c.JSON(int(s.status.Load()), gin.H{"call": n})
+	})
+	s.engine.POST("/trades", Idempotency(time.Minute, opts...), func(c *gin.Context) {
+		n := s.calls.Add(1)
+		if s.paused.Load() {
+			httperror.Write(c, httperror.New(http.StatusUnprocessableEntity, "daily_turnover_exceeded", "over the daily limit").AsTransient())
+			return
+		}
+		s.acted.Add(1)
+		c.JSON(http.StatusCreated, gin.H{"call": n})
+	})
+	s.engine.POST("/sends", Idempotency(time.Minute, opts...), func(c *gin.Context) {
+		s.calls.Add(1)
+		s.acted.Add(1)
+		httperror.Write(c, httperror.New(http.StatusUnprocessableEntity, "rejected", "the venue refused the order"))
 	})
 	s.engine.POST("/panic", Idempotency(time.Minute, opts...), func(*gin.Context) {
 		s.calls.Add(1)
@@ -551,6 +567,55 @@ func TestIdempotency(t *testing.T) {
 					t.Fatalf("status %d calls %d", rec.Code, s.calls.Load())
 				}
 			})
+			t.Run("423 and 429 released", func(t *testing.T) {
+				for _, status := range []int{http.StatusLocked, http.StatusTooManyRequests} {
+					s := newIdemServer(factory(t))
+					s.status.Store(int32(status))
+					s.post("/orders", "k1", `{}`)
+					s.status.Store(http.StatusCreated)
+					if rec := s.post("/orders", "k1", `{}`); rec.Code != http.StatusCreated || s.calls.Load() != 2 {
+						t.Fatalf("after %d: status %d calls %d", status, rec.Code, s.calls.Load())
+					}
+				}
+			})
+			t.Run("transient refusal released", func(t *testing.T) {
+				s := newIdemServer(factory(t))
+				s.paused.Store(true)
+				first := s.post("/trades", "k1", `{}`)
+				if first.Code != http.StatusUnprocessableEntity || !httperror.IsTransient(first.Header()) {
+					t.Fatalf("status %d header %q", first.Code, first.Header().Get(httperror.TransientHeader))
+				}
+				s.paused.Store(false)
+				second := s.post("/trades", "k1", `{}`)
+				if second.Code != http.StatusCreated || second.Header().Get(IdempotencyReplayedHeader) != "" || s.calls.Load() != 2 {
+					t.Fatalf("status %d calls %d", second.Code, s.calls.Load())
+				}
+				third := s.post("/trades", "k1", `{}`)
+				if third.Body.String() != second.Body.String() || third.Header().Get(IdempotencyReplayedHeader) != "true" || s.acted.Load() != 1 {
+					t.Fatalf("not replayed: %q acted %d", third.Body.String(), s.acted.Load())
+				}
+			})
+			t.Run("validation error replays", func(t *testing.T) {
+				s := newIdemServer(factory(t))
+				s.status.Store(http.StatusUnprocessableEntity)
+				first := s.post("/orders", "k1", `{}`)
+				s.status.Store(http.StatusCreated)
+				second := s.post("/orders", "k1", `{}`)
+				if second.Code != http.StatusUnprocessableEntity || second.Body.String() != first.Body.String() || s.calls.Load() != 1 {
+					t.Fatalf("status %d calls %d", second.Code, s.calls.Load())
+				}
+			})
+			t.Run("refusal after acting replays", func(t *testing.T) {
+				s := newIdemServer(factory(t))
+				first := s.post("/sends", "k1", `{}`)
+				second := s.post("/sends", "k1", `{}`)
+				if second.Code != http.StatusUnprocessableEntity || second.Body.String() != first.Body.String() || s.acted.Load() != 1 {
+					t.Fatalf("status %d acted %d", second.Code, s.acted.Load())
+				}
+			})
+			t.Run("transient refusal in flight", func(t *testing.T) {
+				testTransientInFlight(t, factory(t))
+			})
 			t.Run("202 locks", func(t *testing.T) {
 				s := newIdemServer(factory(t))
 				s.status.Store(http.StatusAccepted)
@@ -636,6 +701,41 @@ func testInFlight(t *testing.T, store IdempotencyStore) {
 	wg.Wait()
 	if second.Code != http.StatusConflict || first.Code != http.StatusCreated {
 		t.Fatalf("status first=%d second=%d", first.Code, second.Code)
+	}
+}
+
+// testTransientInFlight checks that a request whose first try will be refused transiently still holds its key while running, and is run afresh after.
+func testTransientInFlight(t *testing.T, store IdempotencyStore) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	var paused atomic.Bool
+	var acted atomic.Int32
+	paused.Store(true)
+	e := gin.New()
+	e.POST("/slow", Idempotency(time.Minute, WithIdempotencyStore(store)), func(c *gin.Context) {
+		if paused.Load() {
+			entered <- struct{}{}
+			<-release
+			httperror.Write(c, httperror.New(http.StatusLocked, "signing_paused", "trading is paused").AsTransient())
+			return
+		}
+		acted.Add(1)
+		c.Status(http.StatusCreated)
+	})
+	headers := map[string]string{IdempotencyKeyHeader: "k1"}
+	var wg sync.WaitGroup
+	var first *httptest.ResponseRecorder
+	wg.Go(func() {
+		first = do(e, http.MethodPost, "/slow", `{}`, headers)
+	})
+	<-entered
+	second := do(e, http.MethodPost, "/slow", `{}`, headers)
+	close(release)
+	wg.Wait()
+	paused.Store(false)
+	third := do(e, http.MethodPost, "/slow", `{}`, headers)
+	if first.Code != http.StatusLocked || second.Code != http.StatusConflict || third.Code != http.StatusCreated || acted.Load() != 1 {
+		t.Fatalf("status first=%d second=%d third=%d acted=%d", first.Code, second.Code, third.Code, acted.Load())
 	}
 }
 

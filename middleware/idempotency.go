@@ -65,7 +65,7 @@ func WithCacheClassifier(cache func(status int) bool) IdempotencyOption {
 	}
 }
 
-// DefaultCacheClassifier keeps every answer except 400 and server errors, but always keeps the listed status codes.
+// DefaultCacheClassifier keeps every answer except 400, 423, 429 and server errors, but always keeps the listed status codes.
 func DefaultCacheClassifier(unknownOutcome ...int) func(status int) bool {
 	locked := make(map[int]bool, len(unknownOutcome))
 	for _, status := range unknownOutcome {
@@ -75,7 +75,7 @@ func DefaultCacheClassifier(unknownOutcome ...int) func(status int) bool {
 		switch {
 		case locked[status]:
 			return true
-		case status == http.StatusBadRequest, status >= http.StatusInternalServerError:
+		case status == http.StatusBadRequest, status == http.StatusLocked, status == http.StatusTooManyRequests, status >= http.StatusInternalServerError:
 			return false
 		default:
 			return true
@@ -147,7 +147,7 @@ func (cfg idempotencyConfig) handle(ttl time.Duration) gin.HandlerFunc {
 	}
 }
 
-// run calls the handler, then stores its answer, frees the key, or marks the result unknown if the handler crashed.
+// run calls the handler, then stores its answer, frees the key when the answer is not kept or is a transient refusal, or marks the result unknown if the handler crashed.
 func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token string, ttl time.Duration) {
 	ctx := context.WithoutCancel(c.Request.Context())
 	log := logger.FromContext(ctx)
@@ -176,7 +176,7 @@ func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token st
 
 	status := rec.Status()
 	timedOut := c.Request.Context().Err() != nil && !rec.Written()
-	if timedOut || !cfg.cache(status) {
+	if timedOut || !cfg.cache(status) || httperror.IsTransient(rec.Header()) {
 		cfg.release(ctx, storeKey, token)
 		return
 	}

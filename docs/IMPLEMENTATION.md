@@ -45,11 +45,13 @@ The mark is the pinwheel: four blades on a 100-unit square in one path (`MarkPat
 
 ## httperror
 
-Handlers return an `*Error` with a status, a stable code and a message; any other error becomes a 500 without leaking its text. Every 429 carries `Retry-After`: the wait the refusing code set, or 60 seconds. A 5xx answer shows only the status text, except an error marked `Public` (built with `Unavailable`), whose message was written for the caller, such as a 503 `not_configured`.
+Handlers return an `*Error` with a status, a stable code and a message; any other error becomes a 500 without leaking its text. Every 429 carries `Retry-After`: the wait the refusing code set, or 60 seconds. A 5xx answer shows only the status text, except an error marked `Public` (built with `Unavailable`), whose message was written for the caller, such as a 503 `not_configured`. An error marked `Transient` (`AsTransient`) is a refusal that rests on state or time that can change, such as a paused business or a daily limit; `Write` sends it with `Idempotent-Transient: true`, and `IsTransient` reads that header back, so a service passing another service's refusal on can keep the mark.
 
 ## idempotency
 
 Postgres is the only store for retry keys. A Redis hint in front was left out on purpose: a claim is one indexed delete and one insert, while a hint could only say "done" or "running" and would still have to be checked against Postgres, so it would add a second place to go wrong without saving a query. The app `Store` reads the app from the request context, so the API key guard must run before the retry middleware. The stored fingerprint is an HMAC of the request fingerprint under the store's key. The answer is kept in a `json` column, not `jsonb`, so a replay returns the first response byte for byte, key order included. It lives in the kit because every service shares the same tables and must treat a key the same way.
+
+What is kept for a key is decided in one place, `middleware.Idempotency`: an answer is stored and replayed unless its status is 400, 423, 429 or 5xx (a status passed to `WithUnknownOutcomeStatuses`, 202 by default, is always kept) or it carries `Idempotent-Transient: true`. Everything else, 2xx and 4xx answers that depend only on the request, is final for that request and replayed byte for byte. A released key is free again, so the same key is checked afresh once a pause, limit or balance changes; the claim still holds the key while a request runs, so two requests with one key never both run. Only mark a refusal transient when it is made before the request changed anything; a refusal after something was sent stays stored like any other answer.
 
 ## lock
 
