@@ -83,9 +83,7 @@ img{border:0;line-height:100%;outline:none;text-decoration:none}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
     <td class="m leg" style="font-size:12px;line-height:18px;color:#6f6f6b;vertical-align:bottom">
       <span class="t2" style="font-weight:600;color:#3c3c3a">{{if .C.CompanyName}}{{.C.CompanyName}}{{else}}{{.C.Brand}}{{end}}</span>{{if .C.CompanyAddress}}<br>{{.C.CompanyAddress}}{{end}}<br>
-      <a class="m" href="{{.C.HelpURL}}" style="color:#6f6f6b;text-decoration:underline">Help</a> &middot;
-      <a class="m" href="{{.C.SecurityURL}}" style="color:#6f6f6b;text-decoration:underline">Security</a> &middot;
-      <a class="m" href="{{.C.PrivacyURL}}" style="color:#6f6f6b;text-decoration:underline">Privacy</a>
+      {{range $i, $link := .C.FooterLinks}}{{if $i}} &middot; {{end}}<a class="m" href="{{$link.URL}}" style="color:#6f6f6b;text-decoration:underline">{{$link.Name}}</a>{{end}}
     </td>
     {{if .C.Socials}}<td class="soc" align="right" style="vertical-align:bottom;white-space:nowrap">
       {{range .C.Socials}}<a href="{{.URL}}" style="display:inline-block;margin:0 0 0 16px;text-decoration:none"><img class="l" src="{{.Icon}}" width="16" height="16" alt="{{.Name}}" style="display:inline-block"><img class="d" src="{{.IconDark}}" width="16" height="16" alt="{{.Name}}" style="display:none"></a>{{end}}

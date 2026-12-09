@@ -19,9 +19,7 @@ const (
 	defaultAssetURL     = "https://ultrafinance.xyz/email"
 	defaultFrom         = "UltraFinance <notifications@ultrafinance.xyz>"
 	defaultSecurityFrom = "UltraFinance Security <security@ultrafinance.xyz>"
-	defaultHelpURL      = "https://ultrafinance.xyz/help"
-	defaultSecurityURL  = "https://ultrafinance.xyz/security"
-	defaultPrivacyURL   = "https://ultrafinance.xyz/privacy"
+	defaultHelpURL      = "https://docs.ultrafinance.xyz"
 )
 
 // Social is one social account shown in the footer: its name, its link and its icons for light and dark mode.
@@ -36,6 +34,12 @@ type Social struct {
 func NewSocial(assetURL, name, link string) Social {
 	icon := strings.TrimRight(strings.TrimSpace(assetURL), "/") + "/social-" + strings.ToLower(name)
 	return Social{Name: name, URL: link, Icon: icon + ".png", IconDark: icon + "-dark.png"}
+}
+
+// FooterLink is one named link in the footer, such as Help.
+type FooterLink struct {
+	Name string
+	URL  string
 }
 
 // Config holds the brand name, addresses, senders, reply address, footer details, socials and any Specs the service adds or replaces.
@@ -69,11 +73,22 @@ func (c Config) withDefaults() Config {
 	c.SecurityFrom = cmp.Or(strings.TrimSpace(c.SecurityFrom), defaultSecurityFrom)
 	c.ReplyTo = strings.TrimSpace(c.ReplyTo)
 	c.HelpURL = cmp.Or(strings.TrimSpace(c.HelpURL), defaultHelpURL)
-	c.SecurityURL = cmp.Or(strings.TrimSpace(c.SecurityURL), defaultSecurityURL)
-	c.PrivacyURL = cmp.Or(strings.TrimSpace(c.PrivacyURL), defaultPrivacyURL)
+	c.SecurityURL = strings.TrimSpace(c.SecurityURL)
+	c.PrivacyURL = strings.TrimSpace(c.PrivacyURL)
 	c.CompanyName = singleLine(c.CompanyName)
 	c.CompanyAddress = singleLine(c.CompanyAddress)
 	return c
+}
+
+// FooterLinks lists the Help, Security and Privacy links in that order, leaving out any whose address is empty.
+func (c Config) FooterLinks() []FooterLink {
+	links := make([]FooterLink, 0, 3)
+	for _, link := range []FooterLink{{Name: "Help", URL: c.HelpURL}, {Name: "Security", URL: c.SecurityURL}, {Name: "Privacy", URL: c.PrivacyURL}} {
+		if link.URL != "" {
+			links = append(links, link)
+		}
+	}
+	return links
 }
 
 // labelled is one setting and the name it goes by in an error.
@@ -82,14 +97,14 @@ type labelled struct {
 	value string
 }
 
-// validate checks that every address is a full web link and every sender is a real email address.
+// validate checks that every address that is set is a full web link and every sender is a real email address.
 func (c Config) validate() error {
 	links := []labelled{
 		{"app url", c.AppURL},
 		{"asset url", c.AssetURL},
-		{"help url", c.HelpURL},
-		{"security url", c.SecurityURL},
-		{"privacy url", c.PrivacyURL},
+	}
+	for _, link := range c.FooterLinks() {
+		links = append(links, labelled{strings.ToLower(link.Name) + " url", link.URL})
 	}
 	var errs []error
 	for _, social := range c.Socials {

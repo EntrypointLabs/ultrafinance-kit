@@ -449,6 +449,35 @@ func TestRender(t *testing.T) {
 		}
 	})
 
+	t.Run("the footer links to the docs for help and leaves out a link with no address", func(t *testing.T) {
+		t.Parallel()
+		data := map[string]any{"Device": "Chrome on macOS"}
+		out, err := Render(testConfig(), "new_sign_in", data)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		if !strings.HasSuffix(out.Text, "\nHelp: https://docs.ultrafinance.xyz\n") || strings.Contains(out.Text, "Security:") || strings.Contains(out.Text, "Privacy:") {
+			t.Fatalf("text footer links:\n%s", out.Text)
+		}
+		if !strings.Contains(out.HTML, `href="https://docs.ultrafinance.xyz"`) || strings.Contains(out.HTML, `href=""`) || strings.Contains(out.HTML, "&middot;") {
+			t.Fatalf("html footer links:\n%s", out.HTML)
+		}
+		cfg := testConfig()
+		cfg.SecurityURL, cfg.PrivacyURL = "https://ultrafinance.test/security", "https://ultrafinance.test/privacy"
+		out, err = Render(cfg, "new_sign_in", data)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		wantText := "Help: https://docs.ultrafinance.xyz\nSecurity: https://ultrafinance.test/security\nPrivacy: https://ultrafinance.test/privacy\n"
+		if !strings.HasSuffix(out.Text, wantText) || strings.Count(out.HTML, "&middot;") != 2 {
+			t.Fatalf("footer with every link set:\n%s", out.Text)
+		}
+		cfg.PrivacyURL = "ultrafinance.test/privacy"
+		if _, err := Render(cfg, "new_sign_in", data); err == nil || !strings.Contains(err.Error(), "privacy url") {
+			t.Fatalf("err = %v, want the privacy url refused", err)
+		}
+	})
+
 	t.Run("data cannot replace the console address or the brand", func(t *testing.T) {
 		t.Parallel()
 		data := map[string]any{"Device": "Chrome on macOS", "AppURL": "https://evil.test", "Brand": "Evil"}

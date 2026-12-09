@@ -13,6 +13,5 @@
 --
 {{.M.Reason}}
 {{if .C.CompanyName}}{{.C.CompanyName}}{{else}}{{.C.Brand}}{{end}}{{if .C.CompanyAddress}}, {{.C.CompanyAddress}}{{end}}
-Help: {{.C.HelpURL}}
-Security: {{.C.SecurityURL}}
-Privacy: {{.C.PrivacyURL}}
+{{range .C.FooterLinks}}{{.Name}}: {{.URL}}
+{{end}}
