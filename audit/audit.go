@@ -1,7 +1,7 @@
 // Package audit writes audit events as hash chains (platform, per organization, per app) shared by every service.
-// Record locks the chain head, numbers the event, hashes it with the previous hash, and saves the event, its detail row
-// and the new head in the caller's transaction. The detail row holds the before and after values and the caller's
-// client from ClientInfo; the chain covers only their fingerprint, which DetailDigest recomputes.
+// Record locks the chain head, numbers the event, hashes it and saves the event, its detail row and the new head in the
+// caller's transaction, or in its own on a plain connection. The detail row holds the before and after values and the
+// caller's client from ClientInfo; the chain covers only their fingerprint, which DetailDigest recomputes.
 package audit
 
 import (
@@ -155,8 +155,18 @@ func (e Event) Because(reason string) Event {
 	return e
 }
 
-// Record appends the event to its hash chain; call it inside the same transaction as the change it describes.
+// Record appends the event to its hash chain; call it inside the same transaction as the change it describes. Given a plain connection it opens a transaction of its own, so writers at the same moment wait their turn on the chain head.
 func Record(ctx context.Context, tx bun.IDB, e Event) error {
+	if db, ok := tx.(*bun.DB); ok {
+		return db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
+			return record(ctx, tx, e)
+		})
+	}
+	return record(ctx, tx, e)
+}
+
+// record locks the chain head and saves the event, its detail row and the new head; the lock holds until the transaction ends.
+func record(ctx context.Context, tx bun.IDB, e Event) error {
 	d, err := newDetail(e, ClientFrom(ctx))
 	if err != nil {
 		return err
