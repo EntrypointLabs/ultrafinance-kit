@@ -200,12 +200,13 @@ func newRehoster(t *testing.T, client *http.Client, cfg RehostConfig, blocked fu
 
 // fakeS3 is a tiny stand-in for the S3 service that keeps files in memory.
 type fakeS3 struct {
-	mu      sync.Mutex
-	objects map[string][]byte
-	types   map[string]string
+	mu        sync.Mutex
+	objects   map[string][]byte
+	types     map[string]string
+	encrypted map[string]string
 }
 
-// ServeHTTP handles upload and delete requests like S3 would for one known bucket.
+// ServeHTTP handles upload, read and delete requests like S3 would for one known bucket.
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -223,7 +224,18 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.objects[key] = data
 		f.types[key] = r.Header.Get("Content-Type")
+		if f.encrypted != nil {
+			f.encrypted[key] = r.Header.Get("x-amz-server-side-encryption")
+		}
 		w.WriteHeader(http.StatusOK)
+	case http.MethodGet:
+		data, ok := f.objects[key]
+		if !ok {
+			writeS3Error(w, "NoSuchKey")
+			return
+		}
+		w.Header().Set("Content-Type", f.types[key])
+		_, _ = w.Write(data)
 	case http.MethodDelete:
 		if _, ok := f.objects[key]; !ok {
 			writeS3Error(w, "NoSuchKey")
@@ -939,5 +951,71 @@ func TestS3AnchorSurvivesDeleteMarker(t *testing.T) {
 	again, err := a.Put(ctx, key, first[:])
 	if err != nil || again != ref {
 		t.Fatalf("replay = %q, %v; want %q", again, err, ref)
+	}
+}
+
+// TestPrivateStore checks that private files are written encrypted under the prefix, read back, deleted, and that bad keys and settings are refused, for the S3 store and its in-memory stand-in.
+func TestPrivateStore(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("AWS_CONFIG_FILE", missing)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", missing)
+	fake := &fakeS3{objects: map[string][]byte{}, types: map[string]string{}, encrypted: map[string]string{}}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	s3Store, err := NewS3PrivateStore(context.Background(), PrivateConfig{
+		Bucket: "media-bucket", Region: "us-east-1", Endpoint: srv.URL, AccessKeyID: "test", SecretAccessKey: "test",
+		KeyPrefix: "/checks/", UsePathStyle: true,
+	})
+	if err != nil {
+		t.Fatalf("NewS3PrivateStore: %v", err)
+	}
+	stores := map[string]PrivateStore{"s3": s3Store, "memory": NewMemoryPrivateStore()}
+	for name, store := range stores {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			if _, err := store.Get(ctx, "org-1/a.pdf"); !errors.Is(err, ErrFileNotFound) {
+				t.Fatalf("Get before Put error = %v, want ErrFileNotFound", err)
+			}
+			if err := store.Put(ctx, "org-1/a.pdf", []byte("%PDF-1.7 one"), "application/pdf"); err != nil {
+				t.Fatalf("Put: %v", err)
+			}
+			if err := store.Put(ctx, "org-1/a.pdf", []byte("%PDF-1.7 two"), "application/pdf"); err != nil {
+				t.Fatalf("Put again: %v", err)
+			}
+			got, err := store.Get(ctx, "org-1/a.pdf")
+			if err != nil || string(got) != "%PDF-1.7 two" {
+				t.Fatalf("Get = %q, %v; want the second write", got, err)
+			}
+			for _, bad := range []string{"", "/etc/passwd", "../a.pdf", "org-1//a.pdf", `org-1\a.pdf`} {
+				if err := store.Put(ctx, bad, []byte("x"), "application/pdf"); !IsValidation(err) {
+					t.Fatalf("Put(%q) error = %v, want validation error", bad, err)
+				}
+			}
+			if err := store.Delete(ctx, "org-1/a.pdf"); err != nil {
+				t.Fatalf("Delete: %v", err)
+			}
+			if err := store.Delete(ctx, "org-1/a.pdf"); err != nil {
+				t.Fatalf("Delete again: %v", err)
+			}
+			if _, err := store.Get(ctx, "org-1/a.pdf"); !errors.Is(err, ErrFileNotFound) {
+				t.Fatalf("Get after Delete error = %v, want ErrFileNotFound", err)
+			}
+		})
+	}
+	if err := s3Store.Put(context.Background(), "org-2/b.png", []byte("png"), "image/png"); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if fake.encrypted["checks/org-2/b.png"] != "AES256" || fake.types["checks/org-2/b.png"] != "image/png" {
+		t.Fatalf("stored under the prefix with encryption %q and type %q, want AES256 and image/png", fake.encrypted["checks/org-2/b.png"], fake.types["checks/org-2/b.png"])
+	}
+	for name, cfg := range map[string]PrivateConfig{
+		"no bucket":        {Region: "r"},
+		"no region":        {Bucket: "b"},
+		"half credentials": {Bucket: "b", Region: "r", AccessKeyID: "a"},
+		"bad key prefix":   {Bucket: "b", Region: "r", KeyPrefix: "a/../b"},
+	} {
+		if _, err := NewS3PrivateStore(context.Background(), cfg); !IsValidation(err) {
+			t.Fatalf("NewS3PrivateStore with %s error = %v, want validation error", name, err)
+		}
 	}
 }

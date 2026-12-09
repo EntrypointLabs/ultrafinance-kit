@@ -8,6 +8,7 @@ const (
 	VerifyEmail                   = "verify_email"
 	AccountRecovery               = "account_recovery"
 	Invitation                    = "invitation"
+	BusinessSubmitted             = "business_submitted"
 	BusinessVerified              = "business_verified"
 	BusinessDocumentsNeeded       = "business_documents_needed"
 	BusinessRejected              = "business_rejected"

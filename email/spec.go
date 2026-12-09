@@ -73,11 +73,21 @@ var Specs = map[string]Spec{
 	BusinessVerified: {
 		Required:  []string{"Org"},
 		Subject:   "{{.Org}} is verified",
-		Preheader: "Your business is verified. You can now request products and take an app live.",
+		Preheader: "Your business is verified. Your apps are live and live keys now work.",
 		Heading:   "Your Business Is Verified",
-		Body:      []string{"{{.Org}} has passed business verification. You can now request products for your apps and take an app live."},
+		Body:      []string{"{{.Org}} has passed business verification. Your apps are live, so live keys now work. Withdrawals still follow your approval rules."},
 		Facts:     []Fact{{Label: "Business", Value: "{{.LegalName}}"}, {Label: "Registered in", Value: "{{.Country}}"}, {Label: "Verified", Value: "{{.At}}"}},
 		CTA:       "Open Console", URL: "{{.AppURL}}",
+		Reason: whyOwner,
+	},
+	BusinessSubmitted: {
+		Required:  []string{"Org"},
+		Subject:   "We received the business details for {{.Org}}",
+		Preheader: "Your business is in review. We email you when it is decided.",
+		Heading:   "Your Business Is in Review",
+		Body:      []string{"We received the business details and documents for {{.Org}}. A person reviews them, usually within one business day. Test keys keep working while you wait."},
+		Facts:     []Fact{{Label: "Business", Value: "{{.LegalName}}"}, {Label: "Registered in", Value: "{{.Country}}"}, {Label: "Submitted", Value: "{{.At}}"}},
+		CTA:       "View Status", URL: "{{.AppURL}}/verification",
 		Reason: whyOwner,
 	},
 	BusinessDocumentsNeeded: {
@@ -88,7 +98,7 @@ var Specs = map[string]Spec{
 		Body:      []string{"Verification for {{.Org}} is on hold. Upload the items below and the review continues, usually within one business day."},
 		Facts:     []Fact{{Label: "Needed", Value: "{{.Needed}}"}, {Label: "Upload by", Value: "{{.UploadBy}}"}},
 		CTA:       "Upload Documents", URL: "{{.AppURL}}/verification",
-		Note:   "Documents go to our verification provider. We do not store copies.",
+		Note:   "Your documents are stored privately and only the people who review your business can open them.",
 		Reason: whyOwner,
 	},
 	BusinessRejected: {

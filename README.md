@@ -11,7 +11,7 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 | `auth` | Signs service tokens with ML-DSA-65 and verifies staff and service JWTs against each issuer's JWKS. |
 | `brand` | The UltraFinance identity v2: the mark, the lockups and the colours as SVG text, and PNG renders of the mark for places that cannot show SVG. `cmd/brandassets <folder>` writes every logo file the sites and the email layout use. |
 | `email` | Sends transactional emails through Resend from named templates. |
-| `filestore` | Image upload and rehosting, and the write-once S3 anchor store (Object Lock COMPLIANCE, SSE-KMS). |
+| `filestore` | Image upload and rehosting, the write-once S3 anchor store (Object Lock COMPLIANCE, SSE-KMS), and the private S3 store for files only the service reads back (encrypted at rest, no public address). |
 | `httperror` | The JSON error shape every API answers with. |
 | `counter` | Rate limits and failed sign-in counts on the business Redis, answered from the shared `limit_counter` table in Postgres whenever Redis is down; never fails open. |
 | `idempotency` | The Postgres stores behind replay-safe writes (`idempotency_record` per app, `idempotency_key` for everything else, with an optional per-caller cap), namespaced per service, with an owner token per claim. Postgres is the source of truth; no Redis in front. |
