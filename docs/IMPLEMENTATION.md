@@ -45,7 +45,7 @@ The mark is the pinwheel: four blades on a 100-unit square in one path (`MarkPat
 
 ## httperror
 
-Handlers return an `*Error` with a status, a stable code and a message; any other error becomes a 500 without leaking its text. Every 429 carries `Retry-After`: the wait the refusing code set, or 60 seconds.
+Handlers return an `*Error` with a status, a stable code and a message; any other error becomes a 500 without leaking its text. Every 429 carries `Retry-After`: the wait the refusing code set, or 60 seconds. A 5xx answer shows only the status text, except an error marked `Public` (built with `Unavailable`), whose message was written for the caller, such as a 503 `not_configured`.
 
 ## idempotency
 

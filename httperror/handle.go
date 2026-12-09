@@ -94,10 +94,10 @@ func Handle(c *gin.Context, err error, l *zap.Logger) {
 	(*Mapper)(nil).Handle(c, err, l)
 }
 
-// Write sends the error reply, hiding the details of server errors.
+// Write sends the error reply, hiding the details of server errors unless the error is marked public.
 func Write(c *gin.Context, he *Error) {
 	msg := he.Message
-	if he.Status >= http.StatusInternalServerError {
+	if he.Status >= http.StatusInternalServerError && !he.Public {
 		msg = genericMessage(he.Status)
 	}
 	if he.Status == http.StatusTooManyRequests && c.Writer.Header().Get(retryAfter) == "" {

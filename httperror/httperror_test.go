@@ -97,6 +97,16 @@ func TestHandle(t *testing.T) {
 		}
 	})
 
+	t.Run("public server errors keep their message", func(t *testing.T) {
+		rec, resp, entry := serve(t, nil, Unavailable("not_configured", "not set up yet").Wrap(errors.New("no till row")))
+		if rec.Code != http.StatusServiceUnavailable || resp.Error.Code != "not_configured" || resp.Error.Message != "not set up yet" {
+			t.Fatalf("got %d %+v", rec.Code, resp)
+		}
+		if strings.Contains(rec.Body.String(), "no till row") || entry.Level != zapcore.ErrorLevel {
+			t.Fatalf("cause leaked or not logged as an error: %s %v", rec.Body.String(), entry.Level)
+		}
+	})
+
 	t.Run("registered errors", func(t *testing.T) {
 		m := NewMapper()
 		m.Register(errNotFound, http.StatusNotFound, CodeNotFound)

@@ -15,12 +15,13 @@ const (
 	CodeInternal      = "internal"
 )
 
-// Error is an API error with its HTTP status, short code, message and cause.
+// Error is an API error with its HTTP status, short code, message and cause; Public lets a server error show its message.
 type Error struct {
 	Status  int
 	Code    string
 	Message string
 	Err     error
+	Public  bool
 }
 
 // Error returns the message, followed by the cause when there is one.
@@ -76,6 +77,11 @@ func Conflict(msg string) *Error {
 // Unprocessable builds a 422 error for input that is well formed but not acceptable.
 func Unprocessable(msg string) *Error {
 	return New(http.StatusUnprocessableEntity, CodeUnprocessable, msg)
+}
+
+// Unavailable builds a 503 error whose message is written for the caller and shown to them.
+func Unavailable(code, msg string) *Error {
+	return &Error{Status: http.StatusServiceUnavailable, Code: code, Message: msg, Public: true}
 }
 
 // Internal builds a 500 error for an unexpected server problem.
