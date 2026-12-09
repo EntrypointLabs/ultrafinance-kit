@@ -31,7 +31,7 @@ type Row struct {
 	Status       string          `bun:"status,nullzero,default:'in_progress'"`
 	LockedUntil  time.Time       `bun:"locked_until,nullzero"`
 	ResponseCode *int            `bun:"response_code"`
-	ResponseBody json.RawMessage `bun:"response_body,type:jsonb"`
+	ResponseBody json.RawMessage `bun:"response_body,type:json"`
 	CreatedAt    time.Time       `bun:"created_at,nullzero,default:now()"`
 	ExpiresAt    time.Time       `bun:"expires_at,nullzero"`
 }

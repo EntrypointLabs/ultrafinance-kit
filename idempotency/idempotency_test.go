@@ -70,12 +70,12 @@ func testTable(t *testing.T) *bun.DB {
 create table `+schema+`.idempotency_record (
   app_id int not null, key text not null, api_key_id uuid, method text not null, path text not null,
   request_hash bytea not null, status text not null default 'in_progress', locked_until timestamptz not null,
-  response_code int, response_body jsonb, created_at timestamptz not null default now(),
+  response_code int, response_body json, created_at timestamptz not null default now(),
   expires_at timestamptz not null, primary key (app_id, key));
 create table `+schema+`.idempotency_key (
   key text not null primary key, caller text not null default '', request_hash bytea not null,
   status text not null default 'in_progress', locked_until timestamptz not null, response_code int,
-  response_body jsonb, created_at timestamptz not null default now(), expires_at timestamptz not null)`)
+  response_body json, created_at timestamptz not null default now(), expires_at timestamptz not null)`)
 	require.NoError(t, err)
 	db := bun.NewDB(sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(dsn),
 		pgdriver.WithConnParams(map[string]any{"search_path": schema}))), pgdialect.New())
@@ -115,7 +115,7 @@ func TestTakenOverClaimIsFenced(t *testing.T) {
 	require.JSONEq(t, `{"from":"newer"}`, string(replay.Body))
 }
 
-// TestAnswerBodies checks that an empty answer replays empty and a non-JSON answer is refused rather than stored as null.
+// TestAnswerBodies checks that an empty answer replays empty, a non-JSON answer is refused rather than stored as null and a JSON answer replays byte for byte.
 func TestAnswerBodies(t *testing.T) {
 	db := testTable(t)
 	caller := func(context.Context) (Caller, bool) { return Caller{AppID: 1, Method: "POST", Path: "/x"}, true }
@@ -135,6 +135,16 @@ func TestAnswerBodies(t *testing.T) {
 	require.Equal(t, middleware.ClaimReplay, outcome)
 	require.Equal(t, http.StatusNoContent, replay.Status)
 	require.Empty(t, replay.Body)
+
+	claim, _, err = s.Claim(ctx, "ordered", "f", time.Hour)
+	require.NoError(t, err)
+	first := []byte(`{"zebra":1, "apple":{"b":2,"a":1},"mango":[3,1]}`)
+	ordered := middleware.IdempotencyRecord{Fingerprint: "f", Token: claim.Token, Completed: true, Status: http.StatusCreated, Body: first}
+	require.NoError(t, s.Complete(ctx, "ordered", ordered, time.Hour))
+	replay, outcome, err = s.Claim(ctx, "ordered", "f", time.Hour)
+	require.NoError(t, err)
+	require.Equal(t, middleware.ClaimReplay, outcome)
+	require.Equal(t, first, replay.Body)
 }
 
 // TestKeyStoreReplicasAgree races two replicas for one key and checks exactly one runs it and the other replays its answer.

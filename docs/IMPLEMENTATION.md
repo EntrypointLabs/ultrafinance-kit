@@ -49,7 +49,7 @@ Handlers return an `*Error` with a status, a stable code and a message; any othe
 
 ## idempotency
 
-Postgres is the only store for retry keys. A Redis hint in front was left out on purpose: a claim is one indexed delete and one insert, while a hint could only say "done" or "running" and would still have to be checked against Postgres, so it would add a second place to go wrong without saving a query. The app `Store` reads the app from the request context, so the API key guard must run before the retry middleware. The stored fingerprint is an HMAC of the request fingerprint under the store's key. It lives in the kit because every service shares the same tables and must treat a key the same way.
+Postgres is the only store for retry keys. A Redis hint in front was left out on purpose: a claim is one indexed delete and one insert, while a hint could only say "done" or "running" and would still have to be checked against Postgres, so it would add a second place to go wrong without saving a query. The app `Store` reads the app from the request context, so the API key guard must run before the retry middleware. The stored fingerprint is an HMAC of the request fingerprint under the store's key. The answer is kept in a `json` column, not `jsonb`, so a replay returns the first response byte for byte, key order included. It lives in the kit because every service shares the same tables and must treat a key the same way.
 
 ## lock
 
