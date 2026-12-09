@@ -148,7 +148,7 @@ var Specs = map[string]Spec{
 	NewSignIn: {
 		Security: true, Required: []string{"Device"},
 		Subject:   "New sign-in to your {{.Brand}} account",
-		Preheader: "{{.Device}}, {{.Location}}. If this was you, nothing to do.",
+		Preheader: "{{.Device}}. If this was you, nothing to do.",
 		Heading:   "New Sign-In to Your Account",
 		Body:      []string{"Your account was just used on a device we have not seen before. If this was you, there is nothing to do."},
 		Facts:     []Fact{{Label: "Device", Value: "{{.Device}}"}, {Label: "Location", Value: "{{.Location}}"}, {Label: "IP address", Value: "{{.IP}}"}, {Label: "Time", Value: "{{.At}}"}},
