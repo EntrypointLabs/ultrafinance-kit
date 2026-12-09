@@ -28,4 +28,7 @@ const (
 	WebhookEndpointDisabled       = "webhook_endpoint_disabled"
 	AppAccessChanged              = "app_access_changed"
 	AppTradingFeeChanged          = "app_trading_fee_changed"
+	PayoutApprovalRequested       = "payout_approval_requested"
+	PayoutApproved                = "payout_approved"
+	PayoutRejected                = "payout_rejected"
 )
