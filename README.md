@@ -1,5 +1,25 @@
 # ultrafinance-kit
 
+Shared Go packages that every UltraFinance service builds on.
+
+## About the Project
+
+The routing, vendoring and wallet services share one way to authenticate, log, rate limit, audit and retry. This kit holds that code, so each service gets the same behaviour and fixes land once.
+
+Design notes for each package are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
+
+Built with Go, Gin, bun, zap, Redis and asynq.
+
+## Features
+
+- **Post-quantum service tokens.** Services sign their calls with ML-DSA-65.
+- **Hybrid post-quantum TLS.** Every outbound connection offers ML-KEM key exchange first.
+- **Replay-safe writes.** Postgres-backed idempotency stores, namespaced per service.
+- **Shared limits that never fail open.** Rate limits and lockouts on Redis, falling back to Postgres.
+- **Hash-chained audit trail.** One trail for organizations, apps and the platform.
+
+Each package does one job:
+
 Shared Go code for the UltraFinance services (vendoring, wallet, routing). Design notes for each package are in [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md).
 
 | Package | What it is for |
@@ -27,11 +47,31 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 | `upstream` | HTTP failover across a list of endpoints. |
 | `worker` | Background loops with backoff, jitter, panic recovery and a staff alert after repeated failures. |
 
+## Getting Started
+
+### Prerequisites
+
+- Go 1.27.4 or later
+- Postgres, for the database tests
+
+### Installation
+
+The repo is private, so tell Go not to use the public proxy for it, then add the kit to a service:
+
+```sh
+go env -w GOPRIVATE='github.com/EntrypointLabs/*'
+go get github.com/EntrypointLabs/ultrafinance-kit
+```
+
+The services check it out beside themselves and point `go.mod` at `../ultrafinance-kit`.
+
+## Usage
+
 Every service that runs more than one replica must give `middleware.RateLimit` and `abuse.New` a `counter.Store` (business Redis first, Postgres as the source of truth); without one each replica counts on its own in memory, which is for tests and local development only. A store that fails refuses the request with 503; nothing fails open. Every service installs `middleware.ClientInfo()` before its routes so audit events carry the caller.
 
 `cmd/authkey` prints a new ML-DSA-65 service signing key: `go run github.com/EntrypointLabs/ultrafinance-kit/cmd/authkey <service>`.
 
-## Cryptography and quantum readiness
+### Cryptography and Quantum Readiness
 
 **Post-quantum now:**
 
@@ -62,8 +102,29 @@ Every service that runs more than one replica must give `middleware.RateLimit` a
 
 **Watch list:** Ethereum's EIP-8141, Solana's post-quantum target of 2027-03-31, Privy's roadmap, NIST IR 8547 (classical algorithms deprecated after 2030 and disallowed after 2035), EO 14412's deadlines (key exchange by 2030-12-31, signatures by 2031-12-31), and the final IETF JOSE ML-DSA format.
 
-## Tests
+### Tests
 
 ```sh
 POSTGRES_TEST_DSN='postgres://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable' go test -p 1 ./...
 ```
+
+## Contributing
+
+This is a private EntrypointLabs repository and does not take outside contributions.
+
+Team members push to `main` only after the checks CI runs pass locally:
+
+```sh
+go build ./...
+go vet ./...
+POSTGRES_TEST_DSN='postgres://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable' go test -count=1 -p 1 ./...
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+A green build on `main` asks the deploy repo to rebuild the services.
+
+## License
+
+Proprietary. Copyright (c) 2026 EntrypointLabs. All rights reserved.
+
+UltraFinance is a commercial product. You may not copy, modify, distribute or reuse this code, in whole or in part, without written permission from EntrypointLabs. See [LICENSE](LICENSE) for the full terms.
