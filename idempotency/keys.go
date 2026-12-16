@@ -42,8 +42,7 @@ type KeyStore struct {
 	most   int
 }
 
-// NewKeys returns a store whose claims hold their key for lock, or the whole retry window when lock is 0, and that
-// lets each caller named by caller hold at most perCaller live keys, or any number when perCaller is 0.
+// NewKeys returns a store whose claims hold their key for lock (the whole retry window when 0) and that lets each caller hold at most perCaller live keys (any number when 0).
 func NewKeys(db bun.IDB, lock time.Duration, key []byte, caller KeyCallerFunc, perCaller int, opts ...Option) *KeyStore {
 	if caller == nil {
 		caller = func(context.Context) string { return "" }

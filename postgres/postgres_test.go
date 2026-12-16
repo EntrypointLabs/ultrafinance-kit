@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
 	"github.com/uptrace/bun/driver/pgdriver"
 	"github.com/uptrace/bun/migrate"
 	"go.uber.org/zap"
@@ -92,7 +94,7 @@ func TestDSN(t *testing.T) {
 			t.Fatalf("host=%q path=%q", u.Host, u.Path)
 		}
 		q := u.Query()
-		if q.Get("sslmode") != "require" || q.Get("application_name") != cfg.ApplicationName || len(q) != 2 {
+		if q.Get("sslmode") != "verify-full" || q.Get("application_name") != cfg.ApplicationName || len(q) != 2 {
 			t.Fatalf("query = %v", q)
 		}
 	})
@@ -146,6 +148,10 @@ func TestValidate(t *testing.T) {
 		{name: "missing user", cfg: Config{Host: "h", Database: "d"}, wantErr: true},
 		{name: "missing database", cfg: Config{Host: "h", User: "u"}, wantErr: true},
 		{name: "bad sslmode", cfg: Config{Host: "h", User: "u", Database: "d", SSLMode: "sometimes"}, wantErr: true},
+		{name: "require skips server checks", cfg: Config{Host: "h", User: "u", Database: "d", SSLMode: "require"}, wantErr: true},
+		{name: "prefer skips server checks", cfg: Config{Host: "h", User: "u", Database: "d", SSLMode: "prefer"}, wantErr: true},
+		{name: "verify-full", cfg: Config{Host: "h", User: "u", Database: "d", SSLMode: "verify-full"}},
+		{name: "disable", cfg: Config{Host: "h", User: "u", Database: "d", SSLMode: "disable"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,9 +170,11 @@ func TestValidate(t *testing.T) {
 	})
 }
 
-// TestQueryHookLogging checks the log level and fields written for successful and failed queries.
+// TestQueryHookLogging checks the log level and fields written for successful and failed queries, and that logged query text never carries values.
 func TestQueryHookLogging(t *testing.T) {
 	t.Parallel()
+	db := bun.NewDB(sql.OpenDB(pgdriver.NewConnector(pgdriver.WithAddr("127.0.0.1:1"))), pgdialect.New())
+	t.Cleanup(func() { _ = db.Close() })
 	tests := []struct {
 		name      string
 		logQuery  bool
@@ -183,7 +191,12 @@ func TestQueryHookLogging(t *testing.T) {
 			t.Parallel()
 			core, logs := observer.New(zapcore.DebugLevel)
 			hook := &queryHook{logger: zap.New(core), logQuery: tt.logQuery}
-			event := &bun.QueryEvent{Query: "SELECT 'secret-value'", StartTime: time.Now(), Err: tt.err}
+			event := &bun.QueryEvent{
+				IQuery:    db.NewSelect().Table("account").Column("id").Where("email = ?", "secret-value"),
+				Query:     `SELECT "id" FROM "account" WHERE (email = 'secret-value')`,
+				StartTime: time.Now(),
+				Err:       tt.err,
+			}
 			hook.AfterQuery(hook.BeforeQuery(t.Context(), event), event)
 
 			entries := logs.All()
@@ -198,8 +211,12 @@ func TestQueryHookLogging(t *testing.T) {
 			if fields["operation"] != "SELECT" {
 				t.Fatalf("fields = %v", fields)
 			}
-			if _, ok := fields["query"]; ok != tt.wantQuery {
+			query, ok := fields["query"].(string)
+			if ok != tt.wantQuery {
 				t.Fatalf("query field present=%v, want %v", ok, tt.wantQuery)
+			}
+			if strings.Contains(query, "secret-value") || (ok && !strings.Contains(query, "email = ?")) {
+				t.Fatalf("query logged as %q, want the text without its values", query)
 			}
 		})
 	}

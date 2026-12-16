@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/schema"
 	"go.uber.org/zap"
 )
 
@@ -28,11 +29,23 @@ func (h *queryHook) AfterQuery(_ context.Context, event *bun.QueryEvent) {
 		zap.Duration("duration", time.Since(event.StartTime)),
 	}
 	if h.logQuery {
-		fields = append(fields, zap.String("query", event.Query))
+		fields = append(fields, zap.String("query", queryText(event)))
 	}
 	if event.Err != nil && !errors.Is(event.Err, sql.ErrNoRows) {
 		h.logger.Error("postgres query failed", append(fields, zap.Error(event.Err))...)
 		return
 	}
 	h.logger.Debug("postgres query", fields...)
+}
+
+// queryText returns a query's text with placeholders where its values were, so logs never carry the data it sent.
+func queryText(event *bun.QueryEvent) string {
+	if event.IQuery == nil {
+		return event.QueryTemplate
+	}
+	text, err := event.IQuery.AppendQuery(schema.NewNopQueryGen(), nil)
+	if err != nil {
+		return event.Operation()
+	}
+	return string(text)
 }

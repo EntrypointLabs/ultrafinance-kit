@@ -88,8 +88,7 @@ func validateOptions(is Issuer, skew time.Duration) []jwt.ValidateOption {
 	return opts
 }
 
-// Verify checks a token's format, signature and rules and returns who sent it. The signing method comes from the
-// issuer's configured list and the key's own method, never from the token alone.
+// Verify checks a token's format, signature and rules and returns who sent it, taking the signing method from the issuer's list and the key, never the token alone.
 func (v *Verifier) Verify(ctx context.Context, raw string) (*Claims, error) {
 	if raw == "" {
 		return nil, unauthenticated(reasonMissingToken, nil)

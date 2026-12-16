@@ -331,7 +331,21 @@ func TestRedisLocker(t *testing.T) {
 	})
 }
 
-// TestWithLock checks that WithLock runs work under the lock, waits, gives up, keeps the lock alive and stops when it is lost.
+// flakyLocker wraps a locker whose next renewals fail as if the store briefly could not be reached.
+type flakyLocker struct {
+	Locker
+	failures atomic.Int32
+}
+
+// Renew fails while failures are left, then renews the lock with the wrapped locker.
+func (f *flakyLocker) Renew(ctx context.Context, lease *Lease, ttl time.Duration) error {
+	if f.failures.Add(-1) >= 0 {
+		return errors.New("connection reset")
+	}
+	return f.Locker.Renew(ctx, lease, ttl)
+}
+
+// TestWithLock checks that WithLock runs work under the lock, waits, gives up, keeps the lock alive, retries a failed renewal and stops when the lock is lost.
 func TestWithLock(t *testing.T) {
 	t.Parallel()
 	t.Run("runs and releases", func(t *testing.T) {
@@ -420,6 +434,29 @@ func TestWithLock(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatalf("WithLock: %v", err)
+		}
+		if mr.Exists("lock:job") {
+			t.Fatal("lock not released")
+		}
+	})
+	t.Run("retries a failed renewal", func(t *testing.T) {
+		t.Parallel()
+		base, mr := newTestRedis(t)
+		l := &flakyLocker{Locker: base}
+		l.failures.Store(2)
+		err := WithLock(t.Context(), l, "job", 600*time.Millisecond, func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			case <-time.After(700 * time.Millisecond):
+				return nil
+			}
+		})
+		if err != nil {
+			t.Fatalf("WithLock: %v", err)
+		}
+		if l.failures.Load() > 0 {
+			t.Fatal("the failing renewals were never tried")
 		}
 		if mr.Exists("lock:job") {
 			t.Fatal("lock not released")

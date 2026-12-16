@@ -10,8 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// CORSConfig lists which websites may call the API from a browser and what they may send; Resolve, when set,
-// allows further websites, such as those businesses list for their own keys.
+// CORSConfig lists which websites may call the API from a browser and what they may send; Resolve, when set, allows further websites, such as those businesses list for their keys.
 type CORSConfig struct {
 	AllowedOrigins   []string
 	Resolve          func(c *gin.Context, origin string) bool

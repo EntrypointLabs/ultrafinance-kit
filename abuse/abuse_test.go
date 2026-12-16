@@ -1,15 +1,18 @@
-// Checks the shield without a database: failed sign-ins lock out the API key named in the token and then the
-// address, strict limits keep their own allowances by address and by caller, and switched-off protections let all through.
+// Checks the shield without a database: confirmed wrong secrets lock out the API key named in the token, and failures
+// lock the address, strict limits keep their own allowances by address and by caller, and switched-off protections let all through.
 
 package abuse
 
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/EntrypointLabs/ultrafinance-kit/middleware"
 )
 
 // init puts Gin into test mode so tests do not print debug output.
@@ -17,29 +20,45 @@ func init() {
 	gin.SetMode(gin.TestMode)
 }
 
-// call sends one request with an optional bearer token and returns the status.
-func call(e http.Handler, path, token string) int {
+// call sends one request with an optional bearer token and extra header name and value pairs, and returns the status.
+func call(e http.Handler, path, token string, extra ...string) int {
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		req.Header.Set(extra[i], extra[i+1])
 	}
 	rec := httptest.NewRecorder()
 	e.ServeHTTP(rec, req)
 	return rec.Code
 }
 
-// TestLockoutByKeyThenAddress checks that bad tokens for one key lock that key, and enough failures lock the address.
+// TestLockoutByKeyThenAddress checks confirmed wrong secrets lock a key, unconfirmed ones such as a publishable key's never do, and enough failures lock the address.
 func TestLockoutByKeyThenAddress(t *testing.T) {
-	s := New(Config{Settings: Settings{IPFailures: 6, KeyFailures: 3}})
+	s := New(Config{Settings: Settings{IPFailures: 8, KeyFailures: 2}})
 	e := gin.New()
 	e.Use(s.Lockout())
-	e.GET("/", func(c *gin.Context) { c.Status(http.StatusUnauthorized) })
-	for range 3 {
+	e.GET("/", func(c *gin.Context) {
+		if c.GetHeader("X-Good") != "" {
+			c.Status(http.StatusOK)
+			return
+		}
+		if strings.HasSuffix(c.GetHeader("Authorization"), ".wrong") {
+			middleware.ConfirmFailure(c.Request.Context())
+		}
+		c.Status(http.StatusUnauthorized)
+	})
+	for range 2 {
 		require.Equal(t, http.StatusUnauthorized, call(e, "/", "uf_sk_live_a.wrong"))
 	}
 	require.Equal(t, http.StatusTooManyRequests, call(e, "/", "uf_sk_live_a.right"))
 	for range 3 {
-		require.Equal(t, http.StatusUnauthorized, call(e, "/", "uf_sk_live_b.wrong"))
+		require.Equal(t, http.StatusUnauthorized, call(e, "/", "uf_pk_live_p"))
+	}
+	require.Equal(t, http.StatusOK, call(e, "/", "uf_pk_live_p", "X-Good", "1"), "unconfirmed failures never lock a publishable key")
+	for range 3 {
+		require.Equal(t, http.StatusUnauthorized, call(e, "/", "uf_sk_live_b"))
 	}
 	require.Equal(t, http.StatusTooManyRequests, call(e, "/", "ufs_session"))
 }

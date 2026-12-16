@@ -18,11 +18,12 @@ var (
 
 // These are the limits and defaults that control lock timing and key names.
 const (
-	minTTL        = time.Millisecond
-	minBackoff    = 25 * time.Millisecond
-	maxBackoff    = time.Second
-	defaultPrefix = "lock:"
-	renewDivisor  = 3
+	minTTL             = time.Millisecond
+	minBackoff         = 25 * time.Millisecond
+	maxBackoff         = time.Second
+	defaultPrefix      = "lock:"
+	renewDivisor       = 3
+	renewMarginDivisor = 10
 )
 
 // Locker can take, give back and extend a named lock.
@@ -149,7 +150,7 @@ func runHeld(ctx context.Context, l Locker, lease *Lease, ttl time.Duration, fn 
 	return errors.Join(fnErr, l.Release(releaseCtx, lease))
 }
 
-// keepAlive extends the lock on a regular timer and stops the work if the lock is lost.
+// keepAlive extends the lock on a regular timer and stops the work if the lock is lost or cannot be renewed in time.
 func keepAlive(ctx context.Context, l Locker, lease *Lease, ttl time.Duration, cancel context.CancelCauseFunc) error {
 	ticker := time.NewTicker(ttl / renewDivisor)
 	defer ticker.Stop()
@@ -158,7 +159,7 @@ func keepAlive(ctx context.Context, l Locker, lease *Lease, ttl time.Duration, c
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			err := l.Renew(ctx, lease, ttl)
+			err := renew(ctx, l, lease, ttl)
 			if err == nil {
 				continue
 			}
@@ -171,5 +172,28 @@ func keepAlive(ctx context.Context, l Locker, lease *Lease, ttl time.Duration, c
 			cancel(err)
 			return err
 		}
+	}
+}
+
+// renew extends the lease, retrying failures other than a lost lock until too little of the lease is left to wait again.
+func renew(ctx context.Context, l Locker, lease *Lease, ttl time.Duration) error {
+	backoff := minBackoff
+	for {
+		err := l.Renew(ctx, lease, ttl)
+		if err == nil || errors.Is(err, ErrLockLost) || ctx.Err() != nil {
+			return err
+		}
+		wait := jitter(backoff)
+		if time.Until(lease.ExpiresAt)-wait < ttl/renewMarginDivisor {
+			return err
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+		backoff = min(backoff*2, maxBackoff)
 	}
 }

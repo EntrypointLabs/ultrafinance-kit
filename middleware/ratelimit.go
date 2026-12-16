@@ -71,9 +71,7 @@ func WithRateLimitIdleTTL(d time.Duration) RateLimitOption {
 	}
 }
 
-// WithRateLimitStore shares allowances through store, such as Redis with Postgres behind it, so every server instance
-// counts against one allowance; when the store fails the request is refused with 503, never let through, and onError,
-// if set, hears about it about once a minute.
+// WithRateLimitStore shares one allowance across instances through store; when the store fails the request gets 503, and onError, if set, hears about it about once a minute.
 func WithRateLimitStore(store RateLimitStore, onError func(error)) RateLimitOption {
 	return func(cfg *rateLimitConfig) {
 		cfg.store, cfg.onError = store, onError

@@ -138,8 +138,7 @@ func TestRedisUpUsesRedis(t *testing.T) {
 	require.NotEmpty(t, mr.Keys())
 }
 
-// TestRedisDownPostgresEnforces checks that with Redis unreachable two replicas still admit exactly one shared
-// allowance and lock a key out from Postgres, report degraded and log the outage once.
+// TestRedisDownPostgresEnforces checks that with Redis unreachable two replicas share one allowance and lockout in Postgres, report degraded and log the outage once.
 func TestRedisDownPostgresEnforces(t *testing.T) {
 	db := testDB(t)
 	mr := miniredis.RunT(t)
@@ -216,27 +215,9 @@ func TestPostgresAloneAndSweep(t *testing.T) {
 	require.Equal(t, before-1, rows(t, db))
 }
 
-// TestPostgresRefund checks a refund takes back one failure, drops the row with the last one and never goes below
-// zero, so on Postgres alone answers other than 401 hand back the failure the lockout reserved for them.
-func TestPostgresRefund(t *testing.T) {
+// TestPostgresKeepsOnlyFailures checks that on Postgres alone good requests leave no failure and 401s still lock a key out.
+func TestPostgresKeepsOnlyFailures(t *testing.T) {
 	db := testDB(t)
-	p := NewPostgres(db, "svc:")
-	for range 2 {
-		_, _, err := p.Fail(t.Context(), "r", time.Minute)
-		require.NoError(t, err)
-	}
-	require.NoError(t, p.Refund(t.Context(), "r"))
-	n, _, err := p.Failures(t.Context(), "r")
-	require.NoError(t, err)
-	require.Equal(t, 1, n)
-	before := rows(t, db)
-	require.NoError(t, p.Refund(t.Context(), "r"))
-	require.NoError(t, p.Refund(t.Context(), "r"), "a refund with nothing left is a no-op")
-	n, _, err = p.Failures(t.Context(), "r")
-	require.NoError(t, err)
-	require.Zero(t, n)
-	require.Equal(t, before-1, rows(t, db), "the last hit's refund drops the row")
-
 	e := replica(New(nil, db, "svc:", nil))
 	for i := range 5 {
 		require.Equal(t, http.StatusOK, get(e, "10.0.0."+strconv.Itoa(i), "k1", false), "a good request keeps no failure")
@@ -246,8 +227,7 @@ func TestPostgresRefund(t *testing.T) {
 	require.Equal(t, http.StatusTooManyRequests, get(e, "10.0.1.3", "k1", false))
 }
 
-// TestHungUpCallerDoesNotDegrade checks a request whose caller hung up is refused without marking Redis down, so
-// clients that cancel their requests cannot push every replica onto Postgres.
+// TestHungUpCallerDoesNotDegrade checks a hung-up caller is refused without marking Redis down, so cancelled requests cannot push replicas onto Postgres.
 func TestHungUpCallerDoesNotDegrade(t *testing.T) {
 	mr := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})

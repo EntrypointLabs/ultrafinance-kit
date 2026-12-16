@@ -64,6 +64,8 @@ var ErrIPNotAllowed = errors.New("apikey: this key cannot be used from this addr
 
 var ErrOriginNotAllowed = errors.New("apikey: this key cannot be used from this website")
 
+var errWrongSecret = fmt.Errorf("%w: wrong secret", ErrDenied)
+
 // Row is one row of the api_key table.
 type Row struct {
 	bun.BaseModel `bun:"table:api_key,alias:api_key"`
@@ -167,7 +169,7 @@ func NewVerifier(db bun.IDB, lastUsedEvery time.Duration) *Verifier {
 	return &Verifier{db: db, lastUsedEvery: lastUsedEvery}
 }
 
-// Verify returns the key a request may use, with an agent key's allowance, and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded.
+// Verify returns the key a request may use, with an agent key's allowance, and loads its app into app; on an address or website refusal it still returns the key, so the refusal can be recorded, and a wrong secret for a key that exists counts against that key's lockout.
 func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error) {
 	_, keySecret, _ := strings.Cut(req.Token, ".")
 	keyID, ok := KeyIDOf(req.Token)
@@ -186,6 +188,9 @@ func (v *Verifier) Verify(ctx context.Context, req Request, app App) (Row, error
 		return Row{}, lookupError(err)
 	}
 	if err := Check(key, req, keySecret, time.Now()); err != nil {
+		if errors.Is(err, errWrongSecret) {
+			middleware.ConfirmFailure(ctx)
+		}
 		return key, err
 	}
 	if err := v.db.NewSelect().Model(app).Where("app_id = ?", key.AppID).Scan(ctx); err != nil {
@@ -258,9 +263,7 @@ func HashSecret(keySecret string) []byte {
 	return sum[:]
 }
 
-// Check returns nil when the request may use the key: it must not be expired, a secret must match, and the
-// caller's address (secret and agent keys) or website (publishable keys from a browser) must be on the app's list
-// and the key's own list wherever either is set. A mobile app named by bundle id is matched by the key's list only.
+// Check returns nil when the request may use the key: unexpired, a matching secret, and an address or website (or a mobile app on the key's list) allowed by the app's and key's lists.
 func Check(key Row, req Request, keySecret string, now time.Time) error {
 	if key.ExpiresAt != nil && !key.ExpiresAt.After(now) {
 		return ErrDenied
@@ -269,7 +272,7 @@ func Check(key Row, req Request, keySecret string, now time.Time) error {
 		return checkPublishable(key, req, keySecret)
 	}
 	if keySecret == "" || subtle.ConstantTimeCompare(HashSecret(keySecret), key.SecretHash) != 1 {
-		return ErrDenied
+		return errWrongSecret
 	}
 	if !AddressAllowed(req.IP, key.AppAllowedIPs) || !AddressAllowed(req.IP, key.AllowedIPs) {
 		return ErrIPNotAllowed

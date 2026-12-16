@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -739,6 +740,55 @@ func testTransientInFlight(t *testing.T, store IdempotencyStore) {
 	}
 }
 
+// keptStore is an idempotency store that remembers every answer handed to it to keep.
+type keptStore struct {
+	IdempotencyStore
+	mu   sync.Mutex
+	kept [][]byte
+}
+
+// Complete remembers the answer, then keeps it in the wrapped store.
+func (s *keptStore) Complete(ctx context.Context, key string, record IdempotencyRecord, ttl time.Duration) error {
+	s.mu.Lock()
+	s.kept = append(s.kept, record.Body)
+	s.mu.Unlock()
+	return s.IdempotencyStore.Complete(ctx, key, record, ttl)
+}
+
+// TestIdempotencyNoStore checks a no-store answer's secret never reaches the store and a replay says it was already shown.
+func TestIdempotencyNoStore(t *testing.T) {
+	for name, factory := range storeFactories() {
+		t.Run(name, func(t *testing.T) {
+			store := &keptStore{IdempotencyStore: factory(t)}
+			var calls atomic.Int32
+			e := gin.New()
+			e.POST("/keys", Idempotency(time.Minute, WithIdempotencyStore(store)), func(c *gin.Context) {
+				calls.Add(1)
+				c.Header("Cache-Control", "private, no-store")
+				c.JSON(http.StatusCreated, gin.H{"secret": "uf_sk_live_abc.topsecret"})
+			})
+			post := func() *httptest.ResponseRecorder {
+				return do(e, http.MethodPost, "/keys", `{}`, map[string]string{IdempotencyKeyHeader: "k1"})
+			}
+			if rec := post(); rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), "topsecret") {
+				t.Fatalf("first answer %d %s", rec.Code, rec.Body.String())
+			}
+			rec := post()
+			if rec.Code != http.StatusConflict || errorCode(t, rec) != CodeSecretAlreadyShown || rec.Header().Get(IdempotencyReplayedHeader) != "true" {
+				t.Fatalf("replay answered %d %s", rec.Code, rec.Body.String())
+			}
+			if calls.Load() != 1 {
+				t.Fatalf("handler ran %d times, want once", calls.Load())
+			}
+			for _, body := range store.kept {
+				if bytes.Contains(body, []byte("topsecret")) {
+					t.Fatal("the secret was handed to the store")
+				}
+			}
+		})
+	}
+}
+
 // TestIdempotencyStores checks that each store fails closed when full or unreachable and frees keys once they expire.
 func TestIdempotencyStores(t *testing.T) {
 	t.Run("memory full", func(t *testing.T) {
@@ -963,8 +1013,7 @@ func (failingRateStore) Take(context.Context, string, float64, int) (time.Durati
 	return 0, errors.New("redis down")
 }
 
-// TestRateLimitStores checks that replicas sharing a Redis store admit one shared allowance, that the memory store
-// honours per-call limits, and that a failing store refuses with 503 instead of failing open and reports it once.
+// TestRateLimitStores checks replicas sharing Redis admit one allowance, the memory store honours per-call limits, and a failing store refuses with 503 and reports once.
 func TestRateLimitStores(t *testing.T) {
 	t.Run("replicas share one allowance in redis", func(t *testing.T) {
 		mr := miniredis.RunT(t)
@@ -1290,15 +1339,9 @@ func (failingFailureStore) Failures(context.Context, string) (int, time.Duration
 	return 0, 0, errors.New("down")
 }
 
-// Refund reports that the store is unreachable.
-func (failingFailureStore) Refund(context.Context, string) error {
-	return errors.New("down")
-}
-
-// TestLockoutParallelBurst checks that a burst of bad attempts all in flight at once lets at most Max reach the
-// handler, refuses the rest with 429, and that answers other than 401 hand their reserved failure back.
-func TestLockoutParallelBurst(t *testing.T) {
-	const attempts, limit = 20, 3
+// TestLockoutParallelSuccesses checks that eleven calls in flight at once with one key all succeed under a limit of ten.
+func TestLockoutParallelSuccesses(t *testing.T) {
+	const calls, limit = 11, 10
 	for _, tc := range []struct {
 		name  string
 		store func(t *testing.T) FailureStore
@@ -1310,54 +1353,60 @@ func TestLockoutParallelBurst(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var reached atomic.Int32
 			release := make(chan struct{})
+			var inside sync.WaitGroup
+			inside.Add(calls)
 			e := gin.New()
 			e.Use(Lockout(LockoutConfig{
 				Store: tc.store(t), Window: time.Minute,
 				Subjects: func(c *gin.Context) []Subject { return []Subject{{Key: "key:" + c.GetHeader("X-Key"), Max: limit}} },
 			}))
 			e.GET("/", func(c *gin.Context) {
-				if c.GetHeader("X-Good") != "" {
-					c.Status(http.StatusOK)
-					return
-				}
-				reached.Add(1)
+				inside.Done()
 				<-release
-				c.Status(http.StatusUnauthorized)
+				c.Status(http.StatusOK)
 			})
-			for range limit + 2 {
-				if rec := do(e, http.MethodGet, "/", "", map[string]string{"X-Key": "k1", "X-Good": "1"}); rec.Code != http.StatusOK {
-					t.Fatalf("good request answered %d", rec.Code)
-				}
-			}
-			codes := make(chan int, attempts)
+			codes := make(chan int, calls)
 			var wg sync.WaitGroup
-			for range attempts {
+			for range calls {
 				wg.Go(func() { codes <- do(e, http.MethodGet, "/", "", map[string]string{"X-Key": "k1"}).Code })
 			}
-			deadline := time.Now().Add(5 * time.Second)
-			for int(reached.Load())+len(codes) < attempts {
-				if time.Now().After(deadline) {
-					close(release)
-					t.Fatalf("burst never settled: %d in the handler, %d answered", reached.Load(), len(codes))
-				}
-				time.Sleep(time.Millisecond)
-			}
+			inside.Wait()
 			close(release)
 			wg.Wait()
 			close(codes)
-			byCode := map[int]int{}
 			for code := range codes {
-				byCode[code]++
-			}
-			if reached.Load() != limit || byCode[http.StatusUnauthorized] != limit || byCode[http.StatusTooManyRequests] != attempts-limit {
-				t.Fatalf("%d reached the handler, answers %v; want %d through and the rest refused", reached.Load(), byCode, limit)
-			}
-			if rec := do(e, http.MethodGet, "/", "", map[string]string{"X-Key": "k1", "X-Good": "1"}); rec.Code != http.StatusTooManyRequests {
-				t.Fatalf("locked key answered %d", rec.Code)
+				if code != http.StatusOK {
+					t.Fatalf("a parallel good call answered %d", code)
+				}
 			}
 		})
+	}
+}
+
+// TestLockoutNeedsConfirm checks a subject that needs confirming counts only the 401s whose handler confirmed them.
+func TestLockoutNeedsConfirm(t *testing.T) {
+	e := gin.New()
+	e.Use(Lockout(LockoutConfig{
+		Store: NewMemoryFailureStore(100), Window: time.Minute,
+		Subjects: func(c *gin.Context) []Subject { return []Subject{{Key: "key:k1", Max: 2, NeedsConfirm: true}} },
+	}))
+	e.GET("/", func(c *gin.Context) {
+		if c.GetHeader("X-Confirm") != "" {
+			ConfirmFailure(c.Request.Context())
+		}
+		c.Status(http.StatusUnauthorized)
+	})
+	for range 5 {
+		if rec := do(e, http.MethodGet, "/", "", nil); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("unconfirmed failure answered %d", rec.Code)
+		}
+	}
+	for range 2 {
+		do(e, http.MethodGet, "/", "", map[string]string{"X-Confirm": "1"})
+	}
+	if rec := do(e, http.MethodGet, "/", "", nil); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("after two confirmed failures answered %d, want 429", rec.Code)
 	}
 }
 
@@ -1378,8 +1427,7 @@ func TestLockoutStoreDownRefuses(t *testing.T) {
 	}
 }
 
-// TestLockoutCountsAfterTimeoutAndDisconnect checks a 401 still counts when a later middleware swapped in a request
-// context that ends with it, as a request timeout does, and when the client hung up before the answer was sent.
+// TestLockoutCountsAfterTimeoutAndDisconnect checks a 401 still counts after a request timeout ended its context or the client hung up.
 func TestLockoutCountsAfterTimeoutAndDisconnect(t *testing.T) {
 	mr := miniredis.RunT(t)
 	store := NewRedisFailureStore(redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1}), "lock:")

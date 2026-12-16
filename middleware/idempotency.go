@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -17,11 +18,12 @@ import (
 	"github.com/EntrypointLabs/ultrafinance-kit/logger"
 )
 
-// These are the header names, error code and size limits used for safe request retries.
+// These are the header names, error codes and size limits used for safe request retries.
 const (
 	IdempotencyKeyHeader      = "Idempotency-Key"
 	IdempotencyReplayedHeader = "Idempotent-Replayed"
 	CodeOutcomeUnknown        = "outcome_unknown"
+	CodeSecretAlreadyShown    = "secret_already_shown"
 	maxIdempotencyKeyLen      = 255
 	maxIdempotentBodyBytes    = 1 << 20
 )
@@ -147,7 +149,7 @@ func (cfg idempotencyConfig) handle(ttl time.Duration) gin.HandlerFunc {
 	}
 }
 
-// run calls the handler, then stores its answer, frees the key when the answer is not kept or is a transient refusal, or marks the result unknown if the handler crashed.
+// run calls the handler, then stores its answer, frees the key when the answer is not kept or is a transient refusal, or marks the result unknown if the handler crashed; a no-store answer is never kept, and a successful one leaves a secret_already_shown reply in its place.
 func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token string, ttl time.Duration) {
 	ctx := context.WithoutCancel(c.Request.Context())
 	log := logger.FromContext(ctx)
@@ -165,7 +167,7 @@ func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token st
 			Completed:   true,
 			Status:      http.StatusInternalServerError,
 			ContentType: "application/json",
-			Body:        outcomeUnknownBody(),
+			Body:        errorBody(CodeOutcomeUnknown, "request outcome unknown; reconcile before retrying"),
 		}
 		if err := cfg.store.Complete(ctx, storeKey, unknown, ttl); err != nil {
 			log.Error("idempotency mark unknown failed", zap.Error(err))
@@ -176,7 +178,9 @@ func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token st
 
 	status := rec.Status()
 	timedOut := c.Request.Context().Err() != nil && !rec.Written()
-	if timedOut || !cfg.cache(status) || httperror.IsTransient(rec.Header()) {
+	noStore := isNoStore(rec.Header())
+	succeeded := status >= http.StatusOK && status < http.StatusMultipleChoices
+	if timedOut || !cfg.cache(status) || httperror.IsTransient(rec.Header()) || (noStore && !succeeded) {
 		cfg.release(ctx, storeKey, token)
 		return
 	}
@@ -187,6 +191,10 @@ func (cfg idempotencyConfig) run(c *gin.Context, storeKey, fingerprint, token st
 		Status:      status,
 		ContentType: rec.Header().Get("Content-Type"),
 		Body:        rec.buf.Bytes(),
+	}
+	if noStore {
+		record.Status, record.ContentType = http.StatusConflict, "application/json"
+		record.Body = errorBody(CodeSecretAlreadyShown, "this request already succeeded; the secret it returned is shown only once and is not shown again")
 	}
 	if err := cfg.store.Complete(ctx, storeKey, record, ttl); err != nil {
 		log.Error("idempotency complete failed", zap.Error(err))
@@ -219,12 +227,21 @@ func digest(parts ...string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// outcomeUnknownBody builds the error reply that tells the client to check the result before retrying.
-func outcomeUnknownBody() []byte {
-	body, _ := json.Marshal(httperror.Response{Error: httperror.Body{
-		Code:    CodeOutcomeUnknown,
-		Message: "request outcome unknown; reconcile before retrying",
-	}})
+// isNoStore reports whether an answer's Cache-Control header forbids keeping it.
+func isNoStore(h http.Header) bool {
+	for _, value := range h.Values("Cache-Control") {
+		for directive := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(directive), "no-store") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// errorBody builds a stored error reply with the given code and message.
+func errorBody(code, message string) []byte {
+	body, _ := json.Marshal(httperror.Response{Error: httperror.Body{Code: code, Message: message}})
 	return body
 }
 

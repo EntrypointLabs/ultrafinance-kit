@@ -301,8 +301,7 @@ func TestSubscribe(t *testing.T) {
 	})
 }
 
-// TestBusinessEnv checks the new names are read as they are, an old name alone is copied with a warning naming both,
-// the same value under both names passes, and two different values are refused.
+// TestBusinessEnv checks new names are read as is, an old name alone is copied with a warning, equal values pass and different values are refused.
 func TestBusinessEnv(t *testing.T) {
 	names := []string{"ADDRS", "DB"}
 

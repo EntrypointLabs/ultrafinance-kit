@@ -12,7 +12,7 @@ import (
 // These are the connection settings used when the config leaves a value empty.
 const (
 	defaultPort            = "5432"
-	defaultSSLMode         = "require"
+	defaultSSLMode         = "verify-full"
 	defaultMaxOpenConns    = 25
 	defaultMaxIdleConns    = 10
 	defaultConnMaxLifetime = 30 * time.Minute
@@ -22,13 +22,9 @@ const (
 	defaultWriteTimeout    = 5 * time.Second
 )
 
-// sslModes lists the encryption modes Postgres accepts for a connection.
+// sslModes lists the encryption modes allowed: none on a private network, or TLS that verifies the server's name.
 var sslModes = map[string]bool{
 	"disable":     true,
-	"allow":       true,
-	"prefer":      true,
-	"require":     true,
-	"verify-ca":   true,
 	"verify-full": true,
 }
 

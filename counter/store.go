@@ -155,14 +155,6 @@ func (s *Store) Failures(ctx context.Context, key string) (int, time.Duration, e
 	return c.n, c.left, err
 }
 
-// Refund takes back one failure of key in Redis, or in Postgres when Redis fails.
-func (s *Store) Refund(ctx context.Context, key string) error {
-	_, err := tryBoth(ctx, s,
-		func() (struct{}, error) { return struct{}{}, s.failures.Refund(ctx, key) },
-		func(p *Postgres) (struct{}, error) { return struct{}{}, p.Refund(ctx, key) })
-	return err
-}
-
 // These lines make the build fail if Store stops meeting the middleware's store contracts.
 var (
 	_ middleware.RateLimitStore = (*Store)(nil)

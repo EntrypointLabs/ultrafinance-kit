@@ -1,6 +1,6 @@
 // Counts hits per key in the shared limit_counter table. Hit drops the key's expired row, then adds one with a
 // single upsert that starts a window on the first hit, and returns the count with the time left; Take and Fail are
-// built on it, and Refund takes one hit back from an open window. Postgres's clock times every window, so replicas agree on when one ends.
+// built on it. Postgres's clock times every window, so replicas agree on when one ends.
 
 package counter
 
@@ -29,15 +29,6 @@ RETURNING c.hits, c.expires_at, now()`
 const readSQL = `SELECT hits, expires_at, now()
 FROM limit_counter
 WHERE key = ? AND expires_at > now()`
-
-// dropLastSQL removes a key's row when it holds a single hit, which is how a refund takes back its last hit.
-const dropLastSQL = `DELETE FROM limit_counter
-WHERE key = ? AND hits = 1`
-
-// refundSQL takes one hit back from a key's open window that holds more than one.
-const refundSQL = `UPDATE limit_counter
-SET hits = hits - 1
-WHERE key = ? AND hits > 1 AND expires_at > now()`
 
 // sweepSQL removes every row whose window has ended.
 const sweepSQL = `DELETE FROM limit_counter
@@ -85,23 +76,6 @@ func (p *Postgres) Failures(ctx context.Context, key string) (int, time.Duration
 		return 0, 0, fmt.Errorf("counter: read: %w", err)
 	}
 	return hits, until.Sub(now), nil
-}
-
-// Refund takes back one failure of key while its window is open, if it has any: a last hit drops the row, since a
-// row never holds zero, and only then is a larger count lowered, so one refund never takes back two hits.
-func (p *Postgres) Refund(ctx context.Context, key string) error {
-	key = p.prefix + key
-	res, err := p.db.ExecContext(ctx, dropLastSQL, key)
-	if err != nil {
-		return fmt.Errorf("counter: refund: %w", err)
-	}
-	if n, err := res.RowsAffected(); err == nil && n > 0 {
-		return nil
-	}
-	if _, err := p.db.ExecContext(ctx, refundSQL, key); err != nil {
-		return fmt.Errorf("counter: refund: %w", err)
-	}
-	return nil
 }
 
 // Take uses one request of key's allowance of rps per second with bursts of burst, or returns how long to wait.

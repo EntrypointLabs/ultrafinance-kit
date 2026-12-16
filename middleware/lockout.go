@@ -1,7 +1,7 @@
-// Blocks callers that keep failing to sign in. Each 401 counts against every subject of the request (address, and
-// the API key id or account named) in a shared store; a subject over its limit gets 429 until its window ends. A failure
-// is reserved before the handler and refunded unless the answer is 401, on an uncancellable context, so parallel tries
-// never pass the limit. Store keys are hashes, refusals never reveal whether an account exists, and a dead store is 503.
+// Blocks callers that keep failing to sign in. Each 401 counts against every subject of the request (address, and the
+// API key id or account named) in a shared store, and a subject at its limit gets 429 until its window ends. The count is
+// read before the handler and raised only on a 401, so parallel successes never lock anyone out. Store keys are hashes,
+// refusals never reveal whether an account exists, and a dead store is 503.
 
 package middleware
 
@@ -13,8 +13,10 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -28,18 +30,17 @@ import (
 // CodeLockedOut is the error code sent while a caller is blocked for failing to sign in too often.
 const CodeLockedOut = "locked_out"
 
-// FailureStore counts failures per key inside a window that starts at the first failure; Refund takes back one
-// failure of a key whose window is still open, never going below zero.
+// FailureStore counts failures per key inside a window that starts at the first failure.
 type FailureStore interface {
 	Fail(ctx context.Context, key string, window time.Duration) (int, time.Duration, error)
 	Failures(ctx context.Context, key string) (int, time.Duration, error)
-	Refund(ctx context.Context, key string) error
 }
 
-// Subject is one thing a request's failures count against, with how many failures it may have per window.
+// Subject is one thing a request's failures count against, its failures allowed per window, and whether a 401 counts only once the handler calls ConfirmFailure.
 type Subject struct {
-	Key string
-	Max int
+	Key          string
+	Max          int
+	NeedsConfirm bool
 }
 
 // LockoutConfig holds the store, the window, how to name a request's subjects and who hears about failures.
@@ -52,14 +53,17 @@ type LockoutConfig struct {
 	OnError   func(error)
 }
 
-// reservation is one failure held against a subject while its request runs, and the subject's count with it.
-type reservation struct {
-	subject Subject
-	n       int
+// confirmedKey is the context key under which a request carries whether its handler confirmed a failure.
+type confirmedKey struct{}
+
+// ConfirmFailure marks the request behind ctx as a failure that also counts against subjects that need confirming.
+func ConfirmFailure(ctx context.Context) {
+	if confirmed, ok := ctx.Value(confirmedKey{}).(*atomic.Bool); ok {
+		confirmed.Store(true)
+	}
 }
 
-// Lockout refuses requests from subjects with too many recent failed sign-ins, or with 503 when the store cannot say;
-// it reserves a failure against every subject before the handler runs and keeps it only when the answer is 401.
+// Lockout refuses subjects with too many recent failed sign-ins, or answers 503 when the store cannot say, and counts a failure only once the answer is 401.
 func Lockout(cfg LockoutConfig) gin.HandlerFunc {
 	failures := rate.Sometimes{Interval: time.Minute}
 	storeFailed := func(err error) {
@@ -68,43 +72,43 @@ func Lockout(cfg LockoutConfig) gin.HandlerFunc {
 		}
 	}
 	return func(c *gin.Context) {
-		counted := context.WithoutCancel(c.Request.Context())
 		subjects := cfg.Subjects(c)
-		held := make([]reservation, 0, len(subjects))
-		refund := func() {
-			for _, r := range held {
-				if err := cfg.Store.Refund(counted, lockoutKey(r.subject.Key)); err != nil {
-					storeFailed(err)
-				}
-			}
-		}
 		for _, s := range subjects {
-			n, left, err := cfg.Store.Fail(counted, lockoutKey(s.Key), cfg.Window)
+			n, left, err := cfg.Store.Failures(c.Request.Context(), lockoutKey(s.Key))
 			if err != nil {
-				refund()
 				storeFailed(err)
 				httperror.Write(c, httperror.New(http.StatusServiceUnavailable, "unavailable", "lockout store unavailable").Wrap(err))
 				return
 			}
-			held = append(held, reservation{subject: s, n: n})
-			if n > s.Max {
-				refund()
+			if n >= s.Max {
 				c.Header("Retry-After", strconv.Itoa(int(math.Max(1, math.Ceil(left.Seconds())))))
 				httperror.Write(c, httperror.New(http.StatusTooManyRequests, CodeLockedOut, "too many failed attempts, try again later"))
 				return
 			}
 		}
+		confirmed := &atomic.Bool{}
+		if slices.ContainsFunc(subjects, func(s Subject) bool { return s.NeedsConfirm }) {
+			c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), confirmedKey{}, confirmed))
+		}
 		c.Next()
 		if c.Writer.Status() != http.StatusUnauthorized {
-			refund()
 			return
 		}
 		if cfg.OnFailure != nil {
 			cfg.OnFailure(c)
 		}
-		for _, r := range held {
-			if r.n == r.subject.Max && cfg.OnLock != nil {
-				cfg.OnLock(c, r.subject)
+		counted := context.WithoutCancel(c.Request.Context())
+		for _, s := range subjects {
+			if s.NeedsConfirm && !confirmed.Load() {
+				continue
+			}
+			n, _, err := cfg.Store.Fail(counted, lockoutKey(s.Key), cfg.Window)
+			if err != nil {
+				storeFailed(err)
+				continue
+			}
+			if n == s.Max && cfg.OnLock != nil {
+				cfg.OnLock(c, s)
 			}
 		}
 	}
@@ -129,13 +133,6 @@ var failScript = redis.NewScript(`
 local n = redis.call('INCR', KEYS[1])
 if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 return {n, redis.call('PTTL', KEYS[1])}
-`)
-
-// refundScript takes one failure back from a key that still has some, leaving its window as it is.
-var refundScript = redis.NewScript(`
-local n = tonumber(redis.call('GET', KEYS[1]) or '0')
-if n > 0 then redis.call('DECR', KEYS[1]) end
-return 0
 `)
 
 // RedisFailureStore keeps failure counts in Redis so every replica shares them.
@@ -174,14 +171,6 @@ func (s *RedisFailureStore) Failures(ctx context.Context, key string) (int, time
 		return 0, 0, redisFailure(err)
 	}
 	return n, ttl.Val(), nil
-}
-
-// Refund takes back one failure of key, if it has any.
-func (s *RedisFailureStore) Refund(ctx context.Context, key string) error {
-	if err := refundScript.Run(ctx, s.client, []string{s.prefix + key}).Err(); err != nil {
-		return redisFailure(err)
-	}
-	return nil
 }
 
 // redisFailure wraps a Redis error, or names a malformed reply when there is no error.
@@ -238,18 +227,6 @@ func (s *MemoryFailureStore) Failures(_ context.Context, key string) (int, time.
 		return 0, 0, nil
 	}
 	return e.n, e.until.Sub(now), nil
-}
-
-// Refund takes back one failure of key while its window is open, if it has any.
-func (s *MemoryFailureStore) Refund(_ context.Context, key string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	e, ok := s.entries[key]
-	if ok && s.now().Before(e.until) && e.n > 0 {
-		e.n--
-		s.entries[key] = e
-	}
-	return nil
 }
 
 // dropExpiredLocked forgets finished windows, and everything when none had finished, and expects the lock to be held.

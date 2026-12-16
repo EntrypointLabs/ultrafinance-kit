@@ -99,7 +99,7 @@ func (s *Shield) Lockout() gin.HandlerFunc {
 	})
 }
 
-// subjects names what a request's failures count against: its address and the API key id its token names.
+// subjects names what a request's failures count against: its address, and the API key id its token names once Verify confirms a wrong secret.
 func (s *Shield) subjects(c *gin.Context) []middleware.Subject {
 	var out []middleware.Subject
 	if s.cfg.IPFailures > 0 {
@@ -107,7 +107,7 @@ func (s *Shield) subjects(c *gin.Context) []middleware.Subject {
 	}
 	if token, ok := auth.ExtractBearer(c.Request); ok && s.cfg.KeyFailures > 0 {
 		if keyID, ok := apikey.KeyIDOf(token); ok {
-			out = append(out, middleware.Subject{Key: subjectAPIKey + keyID, Max: s.cfg.KeyFailures})
+			out = append(out, middleware.Subject{Key: subjectAPIKey + keyID, Max: s.cfg.KeyFailures, NeedsConfirm: true})
 		}
 	}
 	return out

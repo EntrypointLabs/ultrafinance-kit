@@ -7,8 +7,7 @@ import (
 	"github.com/EntrypointLabs/ultrafinance-kit/pqtls"
 )
 
-// Transport wraps an HTTP client so every outgoing request carries a service token for the given receiver, holding
-// any permission scopes given.
+// Transport wraps an HTTP client so every outgoing request carries a service token for the given receiver, holding any permission scopes given.
 func Transport(signer *Signer, audience string, base http.RoundTripper, scopes ...string) http.RoundTripper {
 	if base == nil {
 		base = pqtls.Transport()

@@ -26,10 +26,12 @@ func TestCheck(t *testing.T) {
 	key := Row{Kind: KindSecret, SecretHash: HashSecret("s3cret")}
 	require.NoError(t, Check(key, Request{IP: "192.0.2.1"}, "s3cret", now))
 	require.ErrorIs(t, Check(key, Request{}, "wrong", now), ErrDenied)
+	require.ErrorIs(t, Check(key, Request{}, "wrong", now), errWrongSecret, "a wrong secret counts against the key")
 	require.ErrorIs(t, Check(key, Request{}, "", now), ErrDenied)
 	expired := key
 	expired.ExpiresAt = &past
 	require.ErrorIs(t, Check(expired, Request{}, "s3cret", now), ErrDenied)
+	require.NotErrorIs(t, Check(expired, Request{}, "wrong", now), errWrongSecret, "an expired key is refused before its secret is read")
 	fenced := key
 	fenced.AllowedIPs = []string{"10.0.0.0/8"}
 	require.ErrorIs(t, Check(fenced, Request{IP: "192.0.2.1"}, "s3cret", now), ErrIPNotAllowed)
@@ -41,6 +43,9 @@ func TestCheck(t *testing.T) {
 	require.ErrorIs(t, Check(pub, Request{BundleID: "com.other"}, "", now), ErrDenied)
 	require.ErrorIs(t, Check(pub, Request{Origin: "https://evil.example"}, "", now), ErrOriginNotAllowed)
 	require.ErrorIs(t, Check(pub, Request{Origin: "https://shop.example"}, "secret", now), ErrDenied)
+	for _, req := range []Request{{Origin: "https://evil.example"}, {BundleID: "com.other"}, {Origin: "https://shop.example"}} {
+		require.NotErrorIs(t, Check(pub, req, "secret", now), errWrongSecret, "a publishable key never counts against its key id")
+	}
 }
 
 // TestAppAccessLists checks that the app's lists and the key's lists must both pass, so a key only narrows its app.

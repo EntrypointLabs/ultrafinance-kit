@@ -17,8 +17,7 @@ const (
 	LegacyEnvPrefix   = "REDIS_"
 )
 
-// BusinessEnv returns environ with each old REDIS_<name> copied to REDIS_BUSINESS_<name> where only the old one is set,
-// one warning for each name it copied, and an error for every name whose old and new variables hold different values.
+// BusinessEnv copies each old REDIS_<name> to REDIS_BUSINESS_<name> where only the old is set, with a warning per copy, and errors when the two hold different values.
 func BusinessEnv(environ map[string]string, names []string) (map[string]string, []string, error) {
 	out := maps.Clone(environ)
 	var warnings []string
