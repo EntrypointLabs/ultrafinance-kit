@@ -6,9 +6,10 @@
 ARG GO_VERSION=1.27.5
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot
 
-FROM golang:${GO_VERSION}-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
+ARG TARGETARCH
 ARG GOTOOLCHAIN=local
-ENV GOTOOLCHAIN=${GOTOOLCHAIN} CGO_ENABLED=0 GOOS=linux
+ENV GOTOOLCHAIN=${GOTOOLCHAIN} CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH}
 WORKDIR /src/ultrafinance-kit
 COPY ultrafinance-kit/go.mod ultrafinance-kit/go.sum ./
 RUN go mod download
