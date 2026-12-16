@@ -3,7 +3,7 @@
 #   docker build -f ultrafinance-kit/cmd/watchdog/Dockerfile -t ultrafinance-watchdog .
 # GO_VERSION follows the kit's go.mod.
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 ARG RUNTIME_IMAGE=gcr.io/distroless/static-debian12:nonroot
 
 FROM golang:${GO_VERSION}-alpine AS build

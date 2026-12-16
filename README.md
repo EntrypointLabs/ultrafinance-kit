@@ -52,7 +52,7 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 
 ### Prerequisites
 
-- Go 1.27.4 or later
+- Go 1.27.5 or later
 - Postgres, for the database tests
 
 ### Installation
