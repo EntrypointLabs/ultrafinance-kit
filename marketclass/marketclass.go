@@ -1,5 +1,5 @@
 // Package marketclass sorts a market into the asset class leverage caps are set for. The venue's own class name wins
-// when it gives one (Phoenix calls its stock perps equities); otherwise the symbol decides: gold as commodities,
+// when it gives one (a venue may call its stock perps equities); otherwise the symbol decides: gold as commodities,
 // currencies and their dollar pairs as forex, tokenized stocks such as AAPLx as stocks and everything else as crypto.
 // The rule is the one the console's Markets page groups by, so a cap set for a class covers the markets shown under it.
 package marketclass

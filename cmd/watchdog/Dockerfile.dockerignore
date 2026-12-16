@@ -1,0 +1,7 @@
+*
+!ultrafinance-kit
+**/.env
+**/.env.*
+**/bin
+**/.git
+**/*.test

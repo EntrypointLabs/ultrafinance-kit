@@ -39,6 +39,7 @@ Shared Go code for the UltraFinance services (vendoring, wallet, routing). Desig
 | `logger` | The zap logger with request ids and secret redaction. |
 | `marketclass` | Sorts a market into the asset class leverage caps are set for (crypto, stocks, commodities or forex), from the venue's own class name or else its symbol. |
 | `middleware` | Request ids, logs, recovery, CORS, gzip over 5 KB, named rate limits and failed sign-in counts shared through Redis, the caller's address, user agent and `X-UF-Device-Id` for the audit trail, idempotency. |
+| `notify` | Staff notifications: a `Notice` (critical, warning or info) goes to the Slack channel set for its severity, in the background, deduped per key and window with repeats summed up, never failing the caller. `cmd/watchdog` checks every service and database from outside and posts outages. |
 | `outbox` | Queues messages in the same transaction as the change they describe. |
 | `postgres` | The bun pool, and migrations run under an advisory lock. |
 | `pqtls` | The TLS setting every outbound connection uses (hybrid post-quantum key exchange first), and the startup log of what each upstream agreed. |
@@ -68,6 +69,10 @@ The services check it out beside themselves and point `go.mod` at `../ultrafinan
 ## Usage
 
 Every service that runs more than one replica must give `middleware.RateLimit` and `abuse.New` a `counter.Store` (business Redis first, Postgres as the source of truth); without one each replica counts on its own in memory, which is for tests and local development only. A store that fails refuses the request with 503; nothing fails open. Every service installs `middleware.ClientInfo()` before its routes so audit events carry the caller.
+
+Services embed `notify.Env` in their config (its fields carry `env` tags, like `email.Env`), build the staff notifier with `cfg.Notify.Notifier(<service>, log, notify.WithLocker(lock.NewRedis(<business redis>)))` (or `notify.NewFromEnv` without a config struct) and `Close` it on shutdown. It reads `SLACK_BOT_TOKEN` and `SLACK_CHANNEL_CRITICAL`, `SLACK_CHANNEL_WARNING` and `SLACK_CHANNEL_INFO`; without a token notices are only logged. The Slack app needs the `chat:write` bot scope and must be invited to all three channels.
+
+`cmd/watchdog` runs as its own container (see the stack's `docker-compose.yml`): it polls `WATCHDOG_HTTP_TARGETS` (name=health URL) and `WATCHDOG_TCP_TARGETS` (name=host:port) every `WATCHDOG_INTERVAL` (30s) and posts a target that fails `WATCHDOG_FAIL_AFTER` (3) checks in a row, recovers, answers `degraded`, or fails `WATCHDOG_FLAP_AFTER` (6) checks within `WATCHDOG_FLAP_WINDOW` (15m).
 
 `cmd/authkey` prints a new ML-DSA-65 service signing key: `go run github.com/EntrypointLabs/ultrafinance-kit/cmd/authkey <service>`.
 

@@ -67,6 +67,14 @@ Besides advisory locks, the Postgres and Redis lockers hold a leased, renewable 
 
 Rate limits and lockouts that use a shared store refuse with 503 when the store fails rather than letting the request through. Named rate limits keep separate allowances, and a refused caller is reported at most once a minute. Idempotency claims carry a token so only their owner can complete or release them.
 
+## notify
+
+- `Notify` never blocks and never returns an error: it checks the in-process window, queues the notice (a full queue drops and logs it) and returns. One goroutine per Dispatcher sends; each channel gets up to 3 tries of 10 seconds, waiting `Retry-After` when the channel names one, and a final failure is only logged. Alerts are best effort: the service's own error log line stays the record.
+- Idempotent per key: a `DedupeKey` posts once per window (5 minutes). With `WithLocker` the key is also taken on the shared locker (`lock.NewRedis` on the business Redis), so replicas post it once; if that store fails the notice is posted anyway, since a duplicate beats silence. Repeats inside the window are counted per process and posted as one "N more in the last 5m" summary when the window ends. Pick keys that name the thing; a notice that should post at most once a day sets `Window` to 24 hours.
+- `Tally` turns single failures into one notice when a key reaches a count inside a window (sign-in codes failing, a venue unreachable); `Reset` it on the next success.
+- Slack: `chat.postMessage` with the bot token in `Authorization: Bearer`, Block Kit (header with severity marker and title, summary, up to 10 fields, then service and time) and a plain `text` fallback. `&`, `<` and `>` are escaped so caller text cannot mention or link. `ratelimited` and 429 wait `Retry-After`; `fatal_error`, `internal_error`, `service_unavailable`, `request_timeout` and 5xx retry; every other `ok:false` code (`not_in_channel`, `channel_not_found`, `invalid_auth`, ...) is permanent. The token is never logged.
+- Adding a channel (PagerDuty, email, a webhook): implement `Channel` (`Name`, and `Send` returning `ErrPermanent` wrapped when a retry cannot help or `*RetryAfterError` when it should wait), then add it to the severities it serves in `Routes` (or in `Env.Routes` with its own settings). Nothing else changes.
+
 ## outbox
 
 Call `Enqueue` in the same transaction as the change it announces. Pick a dedupe key that is the same every time that change is retried (for example the id of the changed row). This package only adds messages; the workers that read the table claim rows for a limited time, and a message can be handed out more than once, so every handler must be safe to run twice.
