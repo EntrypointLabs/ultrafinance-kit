@@ -33,6 +33,7 @@ const (
 	whyAccount = "You are receiving this because it concerns your own {{.Brand}} account. Account emails cannot be turned off."
 	whyOwner   = "You are receiving this because you are an owner of {{.Org}}. Security emails cannot be turned off."
 	whyAdmin   = "You are receiving this because you are an owner or admin of {{.Org}}. Security emails cannot be turned off."
+	whyEntered = "You are receiving this because someone entered this address at {{.Brand}}."
 )
 
 // Specs holds every email by name; Brand and AppURL are filled in for all of them without being passed.
@@ -46,7 +47,17 @@ var Specs = map[string]Spec{
 		Code:      "{{.Code}}",
 		CTA:       "Verify Email", URL: "{{.URL}}", ShowURL: true,
 		Note:   "If you did not sign up for {{.Brand}}, ignore this email. No account exists until the code is used.",
-		Reason: "You are receiving this because someone entered this address at {{.Brand}}.",
+		Reason: whyEntered,
+	},
+	SignInCode: {
+		Required:  []string{"Code", "ExpiresIn"},
+		Subject:   "Your {{.Brand}} code",
+		Preheader: "Enter this code to sign in or finish creating your account. It expires in {{.ExpiresIn}}.",
+		Heading:   "Your Sign-In Code",
+		Body:      []string{"Enter this code to sign in or finish creating your account. It expires in {{.ExpiresIn}}."},
+		Code:      "{{.Code}}",
+		Note:      "If you did not ask for this code, you can ignore this email. Nobody can sign in without it.",
+		Reason:    whyEntered,
 	},
 	AccountRecovery: {
 		Security: true, Required: []string{"Email", "URL"},

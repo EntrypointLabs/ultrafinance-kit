@@ -6,6 +6,7 @@ package email
 // These are the names of the emails a service can send with Mailer.Send.
 const (
 	VerifyEmail                   = "verify_email"
+	SignInCode                    = "sign_in_code"
 	AccountRecovery               = "account_recovery"
 	Invitation                    = "invitation"
 	BusinessSubmitted             = "business_submitted"

@@ -623,6 +623,34 @@ func TestCodeStaysOutOfSubject(t *testing.T) {
 	}
 }
 
+// TestSignInCode checks the sign-in code email shows the code and its lifetime in both bodies, keeps the code out of the subject and has no button.
+func TestSignInCode(t *testing.T) {
+	t.Parallel()
+	out, err := Render(testConfig(), SignInCode, map[string]any{"Code": "042917", "ExpiresIn": "10 minutes"})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	assertClean(t, out)
+	if out.Subject != "Your UltraFinance code" {
+		t.Fatalf("subject = %q", out.Subject)
+	}
+	if out.From != "UltraFinance <notifications@ultrafinance.test>" {
+		t.Fatalf("from = %q", out.From)
+	}
+	if !strings.Contains(out.Text, "Code: 042917\n") || !strings.Contains(out.HTML, ">042917</td>") {
+		t.Fatalf("code missing:\n%s", out.Text)
+	}
+	if !strings.Contains(out.Text, "It expires in 10 minutes.") || !strings.Contains(out.Text, "you can ignore this email") {
+		t.Fatalf("lifetime or ignore note missing:\n%s", out.Text)
+	}
+	if strings.Contains(out.Subject, "042917") || strings.Contains(out.HTML, "#2d63f5") {
+		t.Fatalf("code in subject or a button rendered:\n%s", out.HTML)
+	}
+	if _, err := Render(testConfig(), SignInCode, map[string]any{"Code": "042917"}); !errors.Is(err, ErrInvalidMessage) {
+		t.Fatalf("err = %v, want %v without ExpiresIn", err, ErrInvalidMessage)
+	}
+}
+
 // TestAttachments checks files are optional, reach the provider intact, are refused when unsafe, and change what a retry key stands for.
 func TestAttachments(t *testing.T) {
 	statement := Attachment{Filename: "statement.pdf", ContentType: "application/pdf", Content: []byte("%PDF-1.7 sample")}
