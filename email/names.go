@@ -22,6 +22,7 @@ const (
 	SignInMethodRemoved           = "sign_in_method_removed"
 	APIKeyCreated                 = "api_key_created"
 	APIKeyRevoked                 = "api_key_revoked"
+	APIKeyRevokedByStaff          = "api_key_revoked/staff"
 	SigningPaused                 = "signing_paused"
 	SigningResumed                = "signing_resumed"
 	ReconciliationMismatch        = "reconciliation_mismatch"

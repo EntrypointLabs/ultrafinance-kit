@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -303,5 +304,32 @@ func TestHybridGroups(t *testing.T) {
 		if !slices.Contains(c.TLSConfig.CurvePreferences, tls.X25519MLKEM768) || c.TLSConfig.MinVersion != tls.VersionTLS12 {
 			t.Fatalf("%s: tls config %+v", mode, c.TLSConfig)
 		}
+	}
+}
+
+// TestReadParts checks that rows come back by part name, that JSON stays JSON, numbers and addresses stay text with every digit, other bytes become hex and an empty part is an empty list.
+func TestReadParts(t *testing.T) {
+	db, err := New(t.Context(), integrationConfig(t))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	got, err := ReadParts(t.Context(), db.DB, []Part{
+		{Name: "one", Query: `select ?::int as n, '{"a":1}'::jsonb as doc, '\x0a0b'::bytea as raw, 'x' as t, 12.5::numeric as amount, 123456789012345678901234567890::numeric(78,0) as big, '203.0.113.5'::inet as ip`, Args: []any{7}},
+		{Name: "none", Query: `select 1 as n where false`},
+	})
+	if err != nil {
+		t.Fatalf("ReadParts: %v", err)
+	}
+	if len(got["none"]) != 0 || got["none"] == nil {
+		t.Fatalf("empty part = %#v, want an empty list", got["none"])
+	}
+	raw, err := json.Marshal(got["one"])
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	want := `[{"amount":"12.5","big":"123456789012345678901234567890","doc":{"a":1},"ip":"203.0.113.5","n":7,"raw":"0a0b","t":"x"}]`
+	if string(raw) != want {
+		t.Fatalf("rows = %s, want %s", raw, want)
 	}
 }

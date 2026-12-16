@@ -155,6 +155,12 @@ func (e Event) Because(reason string) Event {
 	return e
 }
 
+// OnPlatform returns a copy of the event for the platform-wide trail, so a staff change to a tenant shows in both.
+func (e Event) OnPlatform() Event {
+	e.ScopeType, e.ScopeID = ScopePlatform, 0
+	return e
+}
+
 // Record appends the event to its hash chain; call it inside the same transaction as the change it describes. Given a plain connection it opens a transaction of its own, so writers at the same moment wait their turn on the chain head.
 func Record(ctx context.Context, tx bun.IDB, e Event) error {
 	if db, ok := tx.(*bun.DB); ok {

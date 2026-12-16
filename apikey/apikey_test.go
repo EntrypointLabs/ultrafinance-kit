@@ -1,9 +1,11 @@
 // Checks the rules that need no database: secret and expiry checks, publishable keys by origin or bundle id,
-// app and key address and website lists, refusal answers, which app statuses accept live and test keys, and reading a request.
+// app and key address and website lists, refusal answers, which app statuses accept live and test keys, reading a request
+// and revocation marks on Redis.
 
 package apikey
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -165,4 +169,32 @@ func TestAllowsChannel(t *testing.T) {
 	require.True(t, Row{AgentAccess: AgentAccessMCP}.AllowsChannel(true))
 	require.False(t, Row{AgentAccess: AgentAccessMCP}.AllowsChannel(false))
 	require.Equal(t, CodeAgentExpired, Refusal(ErrAgentExpired).Code)
+}
+
+// TestRevocations checks a marked key reads as revoked until its mark expires, other keys do not, and a lost Redis is an error.
+func TestRevocations(t *testing.T) {
+	ctx := context.Background()
+	mr := miniredis.RunT(t)
+	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	r := NewRevocations(rdb)
+	require.NoError(t, r.MarkRevoked(ctx))
+	require.NoError(t, r.MarkRevoked(ctx, "uf_sk_live_a", "uf_sk_live_b"))
+	require.NoError(t, r.MarkRevoked(ctx, "uf_sk_live_a"), "marking again is harmless")
+	for _, id := range []string{"uf_sk_live_a", "uf_sk_live_b"} {
+		revoked, err := r.Revoked(ctx, id)
+		require.NoError(t, err)
+		require.True(t, revoked, id)
+	}
+	revoked, err := r.Revoked(ctx, "uf_sk_live_c")
+	require.NoError(t, err)
+	require.False(t, revoked)
+	mr.FastForward(RevokedTTL)
+	revoked, err = r.Revoked(ctx, "uf_sk_live_a")
+	require.NoError(t, err)
+	require.False(t, revoked, "the mark expires")
+	mr.Close()
+	_, err = r.Revoked(ctx, "uf_sk_live_a")
+	require.Error(t, err)
+	require.Error(t, r.MarkRevoked(ctx, "uf_sk_live_a"))
 }

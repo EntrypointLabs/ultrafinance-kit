@@ -10,6 +10,8 @@ A `Shield` is built once per service over shared stores (`counter.Store` in prod
 
 A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the key id alone. Secrets are stored only as their SHA-256 hash and compared in constant time. The app's and the key's trusted networks and websites must both allow the caller wherever either is set, so a key can only narrow its app. Refusals are `ErrIPNotAllowed` / `ErrOriginNotAllowed`, which `Refusal` maps to 403 `ip_not_allowed` / `origin_not_allowed`. The permission names live here so the issuing service and every checking service agree on the list. An agent key is read with its agent in one query: a paused or retired agent is `ErrAgentInactive`, one past its `expires_at` is `ErrAgentExpired` (401 `agent_expired`), and the key comes back with the agent's daily and per-order limits, maximum leverage, allowed markets and access channel (`AllowsChannel` tells the REST API from MCP).
 
+`Revocations` keeps revocation marks on the business Redis so a service that caches key checks stops trusting a revoked key at once. The issuing service calls `MarkRevoked(keyIDs...)`, a pipelined `SET apikey:revoked:<key_id> 1 EX 300` per key; a checking service calls `Revoked(keyID)`, one `EXISTS`. The name sits outside every service's namespace (built on `Client.Raw()`, as `counter` and `lock` are) so vendoring writes and routing reads the same key. `RevokedTTL` (5 minutes) is far longer than any cached pass (routing's 30 seconds), so a pass cached before a revoke always expires while its key is still marked. Marking again only restarts the mark, so replays are harmless. A plain key was chosen over pub/sub: a reader checks it on each use, so a lost message or a reconnect can never leave a stale pass trusted, and an unreadable Redis is an error the reader must treat as "cannot tell".
+
 ## audit
 
 - `Record` must run inside the same transaction as the change it describes, so the change and its entry commit together or not at all.
@@ -19,6 +21,7 @@ A key arrives as a bearer token `<key_id>.<secret>`; a publishable key sends the
 - `DetailDigest` rewrites JSON with sorted keys and no spacing and uses the address in its standard form, so it gives the same result from the values being written and from the row the database returns.
 - Request id comes from the context; empty text fields are stored as null; events are never updated or deleted.
 - It lives in the kit because every service writes the same trails in the shared database and must lock, number and hash identically.
+- `Event.OnPlatform` copies an event to the platform trail; a staff change to a tenant is recorded on the tenant's trail and, through it, on the platform trail too.
 
 ## brand
 
@@ -41,6 +44,7 @@ The mark is the pinwheel: four blades on a 100-unit square in one path (`MarkPat
 - Attachments: at most 10 files and 25 MB in total, plain file names, no empty files.
 - Assets under `Config.AssetURL` are PNG at twice display size: `logo.png` and `logo-dark.png` (40 x 40, drawn by `cmd/brandassets`), and `social-<name>.png` / `social-<name>-dark.png` (32 x 32). A social account appears in the footer only when its link is set.
 - Layout: tables and inline styles because that is what mail apps support; the page sets no background, and its style block adds a phone layout under 600 px and dark colours where allowed.
+- `api_key_revoked/staff` is the business's email when UltraFinance staff revoke one of its keys (owners only, any kind of key); `api_key_revoked` stays the console's own revoke of a secret key.
 - Testing: build the Mailer over `NewMemorySender` and read `MemorySender.Messages`; `FailWith` makes later sends fail. `go test ./email -email-preview-dir=<folder>` writes every email as HTML for viewing.
 
 ## httperror
@@ -78,3 +82,15 @@ Rate limits and lockouts that use a shared store refuse with 503 when the store 
 ## outbox
 
 Call `Enqueue` in the same transaction as the change it announces. Pick a dedupe key that is the same every time that change is retried (for example the id of the changed row). This package only adds messages; the workers that read the table claim rows for a limited time, and a message can be handed out more than once, so every handler must be safe to run twice.
+
+## postgres
+
+- `ReadParts` runs a list of plain SELECTs (`Part`: name, statement, arguments) and returns each one's rows as column name to value, for exports that copy one person's rows out of many tables in both services. The driver hands numeric, network address, JSON and bytea columns over as bytes, so a JSON object or list stays JSON, printable text (numbers keep every digit, addresses) stays text and anything else becomes hex. Each statement should name its columns and leave secrets and hashes out; a bytea column that happens to be printable reads as text, so encode one explicitly when it matters.
+
+## staffapproval
+
+- The one two-person rule for staff actions that move money or cannot be undone, for every service in the shared database. The tables (`staff_approval`, `staff_approval_decision`) are created by the vendoring service's migration `20261216200000_staff_approvals`, like the other shared tables; a service whose runtime roles are not the migration owner grants them in its own migration (the wallet's `20261216210000_staff_tools`).
+- `Open` stores one exact action and payload under `(service, action, idempotency_key)` and the requester's own approval. A retry with the same key and the same payload, target and requester returns the same request; anything else is `409 idempotency_key_reused`. `ApprovalsRequired` counts the requester, so 2 means one more person (four eyes) and 1 is approved on opening.
+- `Approve` locks the request row; the requester gets `409 own_request`, a person who already decided changes nothing (the decision table's key allows one row per person), and the approval that reaches the count returns `ready`. `Reject` closes a pending request; the requester may withdraw their own.
+- Run the action yourself and then `MarkExecuted`, which moves only an approved request, so it is recorded once. Running it in the transaction that approved it (as the wallet does) means a refused action leaves the request pending with nothing written; an action that calls another service over HTTP can commit the approval first and run later, retrying until `MarkExecuted` succeeds.
+- Every change is audited in the platform trail as `<action>.requested`, `.approved`, `.rejected` and `.executed`. Errors are `httperror` values, so every service answers the same codes.

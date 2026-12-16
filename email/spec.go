@@ -220,6 +220,17 @@ var Specs = map[string]Spec{
 		CTA:       "View API Keys", URL: "{{.AppURL}}/keys",
 		Reason: whyAdmin,
 	},
+	APIKeyRevokedByStaff: {
+		Security: true, Required: []string{"App", "Key", "Why"},
+		Subject:   "{{.Brand}} staff revoked an API key for {{.App}}",
+		Preheader: "{{.Label}} stopped working immediately.",
+		Heading:   "Our Staff Revoked an API Key",
+		Body:      []string{"A member of our team revoked this key on **{{.App}}**. It stopped working immediately, and anything still using it will get an authentication error.", "Create a new key in the console and move your servers to it."},
+		Facts:     []Fact{{Label: "Key", Value: "{{.Key}}"}, {Label: "Label", Value: "{{.Label}}"}, {Label: "Reason", Value: "{{.Why}}"}, {Label: "Time", Value: "{{.At}}"}},
+		CTA:       "View API Keys", URL: "{{.AppURL}}/keys",
+		Note:   "The revoke is recorded in your audit log. If you have questions, reply to this email.",
+		Reason: whyOwner,
+	},
 	SigningPaused: {
 		Security: true, Required: []string{"App"},
 		Subject:   "Signing is paused for {{.App}}",
